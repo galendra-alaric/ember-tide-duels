@@ -73,7 +73,7 @@
 
     <div id="hand-zone">
       <div id="hand" aria-label="Your hand. Click a card or press its number key."></div>
-      <p id="hand-hint">Click cards (or keys 1–7) to play them. Same-element pairs grant Harmony.</p>
+      <p id="hand-hint">Click cards (or keys 1–7) to play them. Pairs grant Harmony; three currents grant Full Current.</p>
     </div>
 
     <div id="controls">
@@ -104,8 +104,9 @@
       <span class="current-chip tide">● Tide douses Ember</span>
     </div>
     <p class="title-how">The Keeper's intent is always face up. Read it, counter its
-      element for +2 power, pair matching elements for Harmony, and strike harder
-      than it strikes you. First to empty the other's life wins the duel.</p>
+      element for +2 power, pair matching elements for Harmony — or strike with
+      three different currents for Full Current — and hit harder than it hits
+      you. First to empty the other's life wins the duel.</p>
     <div class="difficulty-row" role="group" aria-label="Difficulty">
       <button type="button" class="difficulty" data-difficulty="calm">Calm<small>Keeper 30 life</small></button>
       <button type="button" class="difficulty selected" data-difficulty="standard">Standard<small>Keeper 36 life</small></button>
@@ -125,6 +126,7 @@
       <li><strong>Counter the element.</strong> A strike whose element beats the intent's gains +2 power; one the intent beats loses 1.</li>
       <li><strong>Spend energy.</strong> You gain energy each round (3, growing to 6). Cards cost 0–3. Unspent cards stay in hand; you draw back up to five.</li>
       <li><strong>Harmony.</strong> Every pair of played strike cards sharing an element adds +2 strike and +2 shield.</li>
+      <li><strong>Full Current.</strong> Strike cards from at least three different elements in one turn resonate: +3 strike and +2 shield. Harmony doubles down; Full Current spreads wide — a good hand threatens both.</li>
       <li><strong>Resolve.</strong> Against an attack, the higher strike wounds the loser by the difference. Against a guard, strike past its shield. Tricks (draw, mend, weaken, surge) act at once.</li>
       <li><strong>Win</strong> by emptying the Keeper's life before it empties yours.</li>
     </ul>

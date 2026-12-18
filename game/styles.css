@@ -18,7 +18,7 @@ button { font-family: inherit; cursor: pointer; }
 
 #table {
   position: relative; height: 100vh; max-width: 1280px; margin: 0 auto;
-  display: grid; grid-template-rows: 238px 1fr 256px; padding: 8px 14px 10px;
+  display: grid; grid-template-rows: 224px 1fr 256px; padding: 6px 14px 8px;
 }
 
 /* ---------- fighters ---------- */
@@ -99,7 +99,7 @@ button { font-family: inherit; cursor: pointer; }
   border-top: 1px solid rgba(201,162,77,.35); border-bottom: 1px solid rgba(201,162,77,.35);
   background: radial-gradient(620px 190px at 50% 50%, rgba(255,220,150,.10), transparent 70%);
 }
-#played-row { display: flex; gap: 12px; min-height: 132px; align-items: center; }
+#played-row { display: flex; gap: 12px; min-height: 128px; align-items: center; }
 #played-row:empty::after {
   content: "Your played cards gather here"; font-style: italic; color: rgba(216,201,163,.65); font-size: 17px;
 }
@@ -166,8 +166,8 @@ button { font-family: inherit; cursor: pointer; }
   background: #10222f; color: #ffe9bb; border: 1.5px solid #c9a24d; font-size: 14px; font-weight: bold;
   display: grid; place-items: center; z-index: 2;
 }
-#hand-hint { margin: 12px 0 0; font-size: 14px; color: #cbbd97; font-style: italic; }
-#played-row .card { width: 98px; height: 130px; padding-top: 14px; cursor: pointer; animation: play-in .35s cubic-bezier(.2,1.4,.4,1); }
+#hand-hint { margin: 9px 0 0; font-size: 13.5px; color: #cbbd97; font-style: italic; }
+#played-row .card { width: 96px; height: 126px; padding-top: 13px; cursor: pointer; animation: play-in .35s cubic-bezier(.2,1.4,.4,1), combo-glow 1.6s ease-in-out .4s infinite alternate; }
 #played-row .card:hover { transform: translateY(-6px); }
 #played-row .card-name { font-size: 14px; min-height: 30px; }
 #played-row .card-sigil svg { width: 30px; height: 30px; }
@@ -267,3 +267,64 @@ button { font-family: inherit; cursor: pointer; }
 #end-stats dd { margin: 2px 0 0; font-size: 27px; font-weight: bold; }
 .end-card.defeat h1 { color: #ff8a70; }
 .end-card.victory h1 { color: #ffe9a8; }
+
+/* ---------- combo polish: element art, breathing intent, star flourish ---------- */
+/* Each current paints its cards with its own pattern and watermark sigil, so
+   suits read by colour, shape and texture at thumbnail size. */
+.card::after {
+  position: absolute; right: 2px; bottom: -14px; font-size: 74px; line-height: 1;
+  color: var(--element-deep); opacity: .13; transform: rotate(-12deg);
+  pointer-events: none; z-index: 0;
+}
+.card > * { position: relative; z-index: 1; }
+.card.element-ember { background:
+  repeating-linear-gradient(115deg, rgba(255,122,60,.16) 0 7px, transparent 7px 15px),
+  linear-gradient(180deg, color-mix(in srgb, var(--element) 36%, #fff6df), #f7ead0 42%, #efe0c2); }
+.card.element-ember::after { content: "▲"; }
+.card.element-grove { background:
+  radial-gradient(circle at 18% 22%, rgba(95,206,98,.28) 0 9px, transparent 10px),
+  radial-gradient(circle at 82% 68%, rgba(95,206,98,.22) 0 11px, transparent 12px),
+  linear-gradient(180deg, color-mix(in srgb, var(--element) 34%, #fff6df), #f7ead0 42%, #efe0c2); }
+.card.element-grove::after { content: "❦"; }
+.card.element-storm { background:
+  repeating-linear-gradient(65deg, rgba(255,210,60,.20) 0 5px, transparent 5px 16px),
+  linear-gradient(180deg, color-mix(in srgb, var(--element) 34%, #fff6df), #f7ead0 42%, #efe0c2); }
+.card.element-storm::after { content: "⚡"; }
+.card.element-tide { background:
+  repeating-radial-gradient(circle at 50% 118%, rgba(60,182,255,.20) 0 8px, transparent 8px 17px),
+  linear-gradient(180deg, color-mix(in srgb, var(--element) 34%, #fff6df), #f7ead0 42%, #efe0c2); }
+.card.element-tide::after { content: "●"; }
+#hand .card { width: 127px; height: 178px; padding-top: 20px; }
+#hand .card-sigil svg { width: 35px; height: 35px; }
+.intent-card { animation: intent-in .55s cubic-bezier(.2,1.4,.4,1), intent-breathe 2.2s ease-in-out .6s infinite alternate; }
+@keyframes intent-breathe {
+  from { box-shadow: 0 0 20px color-mix(in srgb, var(--element) 42%, transparent), 0 12px 24px rgba(0,0,0,.55); }
+  to { box-shadow: 0 0 36px color-mix(in srgb, var(--element) 72%, transparent), 0 12px 24px rgba(0,0,0,.55); }
+}
+@keyframes combo-glow {
+  from { box-shadow: 0 10px 22px rgba(0,0,0,.55), 0 0 6px color-mix(in srgb, var(--element) 35%, transparent); }
+  to { box-shadow: 0 12px 26px rgba(0,0,0,.6), 0 0 20px color-mix(in srgb, var(--element) 75%, transparent); }
+}
+#end-stars { animation: star-pop .7s cubic-bezier(.2,1.6,.4,1) .15s backwards; }
+@keyframes star-pop { from { transform: scale(.4) rotate(-8deg); opacity: 0; } }
+
+/* Keep every badge inside its card and the versus banner clear of the row. */
+#battlefield { gap: 10px; }
+#played-row .card { height: 122px; padding-top: 16px; }
+#played-row .card-sigil svg { width: 26px; height: 26px; }
+#played-row .card-name { font-size: 13.5px; min-height: 27px; }
+#played-row .card-element { font-size: 10.5px; }
+#played-row .card-power { width: 56px; }
+#played-row .card-power strong { font-size: 20px; }
+#versus { position: relative; z-index: 4; font-size: 18px; padding: 6px 20px; }
+#hand .card { height: 184px; }
+#hand-hint { position: relative; z-index: 4; margin-top: 14px; }
+
+.card-sigil { line-height: 0; }
+#played-row .card { gap: 0; padding-top: 15px; }
+#hand .card { gap: 0; padding-top: 18px; }
+#hand .card-name { min-height: 31px; font-size: 16.5px; }
+#hand .card-power strong { font-size: 25px; }
+#hand .card-text { font-size: 11.5px; margin-top: 3px; }
+#battlefield { justify-content: flex-start; padding-top: 4px; }
+#versus { margin-top: 23px; }

@@ -10,14 +10,16 @@ You face the Keeper of the Four Currents. Its intent — attack, guard, mend or
 surge — is always face up, and its element cycles Ember → Grove → Storm →
 Tide. Read the intent, counter its element for +2 power (Ember burns Grove,
 Grove roots Storm, Storm strikes Tide, Tide douses Ember), pair matching
-elements for Harmony, and strike harder than it strikes you. First to empty
+elements for Harmony, or strike with three different currents for Full
+Current (+3 strike, +2 shield), and hit harder than it hits you. First to empty
 the other's life wins the duel.
 
 - 20 original cards across four elements: strikes, guards and tricks
   (draw, mend, weaken, surge, pierce)
 - A readable opponent that mends when hurt, guards after heavy strikes and
   surges before its biggest blows
-- Three difficulties, live strike preview, keyboard (1–7, Enter, H, M, R)
+- Two combo plans (Harmony pairs vs Full Current), three difficulties, live
+  strike preview, keyboard (1–7, Enter, H, M, R)
   and mouse play, generated WebAudio sound, no network requests
 
 ## Play

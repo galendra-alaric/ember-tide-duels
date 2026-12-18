@@ -12,7 +12,7 @@ export function el(tag, className, html) {
 
 export function cardFace(card, options = {}) {
   const element = ELEMENTS[card.element];
-  const node = el("button", `card kind-${card.kind}`);
+  const node = el("button", `card kind-${card.kind} element-${card.element}`);
   node.type = "button";
   node.style.setProperty("--element", element.color);
   node.style.setProperty("--element-deep", element.deep);

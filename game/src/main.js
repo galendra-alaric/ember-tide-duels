@@ -36,7 +36,7 @@ function newDuel(difficulty, seed) {
     keeperLife: keeperMaxLife, keeperMaxLife,
     deck: buildDeck(rng), discard: [], hand: [], played: [],
     energy: 3, maxEnergy: 3, intent: null, surgeBonus: 0, weakened: 0,
-    lastStrike: 0, score: 0, damageDealt: 0, bestStrike: 0, harmonies: 0,
+    lastStrike: 0, score: 0, damageDealt: 0, bestStrike: 0, harmonies: 0, fullCurrents: 0,
   };
 }
 
@@ -73,7 +73,11 @@ function effectiveIntentPower() {
 }
 
 // The live maths behind the versus banner: strike total with element counters,
-// Harmony pairs and pierce, against the intent the player can see.
+// Harmony pairs, pierce and the Full Current combo, against the visible intent.
+// Harmony rewards doubling down on one element; Full Current rewards the
+// opposite plan — strikes from at least three different currents in one turn
+// resonate for +3 strike and, on resolution, +2 shield. Holding both plans
+// in one hand is the duel's central decision.
 function strikePreview() {
   const strikes = state.played.filter((c) => c.kind === "strike");
   let total = 0;
@@ -86,29 +90,40 @@ function strikePreview() {
     harmonyPairs += Math.floor(strikes.filter((c) => c.element === element).length / 2);
   }
   total += harmonyPairs * 2;
-  return { total, harmonyPairs };
+  const currentsPlayed = new Set(strikes.map((c) => c.element)).size;
+  const fullCurrent = currentsPlayed >= 3;
+  if (fullCurrent) total += 3;
+  return { total, harmonyPairs, fullCurrent, currentsPlayed };
+}
+
+function comboText({ harmonyPairs, fullCurrent }) {
+  const parts = [];
+  if (harmonyPairs) parts.push(`Harmony +${harmonyPairs * 2}`);
+  if (fullCurrent) parts.push("Full Current +3");
+  return parts.length ? ` · ${parts.join(" · ")}` : "";
 }
 
 function previewText() {
-  const { total, harmonyPairs } = strikePreview();
+  const preview = strikePreview();
+  const { total } = preview;
   const intent = state.intent;
   const power = effectiveIntentPower();
-  const harmony = harmonyPairs ? ` · Harmony +${harmonyPairs * 2}` : "";
+  const harmony = comboText(preview);
   if (intent.kind === "attack") {
     const diff = total - power;
-    if (diff > 0) return `Your strike <b>${total}</b> vs Keeper <b>${power}</b>${harmony} → <span class="good">Keeper takes ${diff}</span>`;
+    if (diff > 0) return `Strike <b>${total}</b> vs Keeper <b>${power}</b>${harmony} → <span class="good">Keeper takes ${diff}</span>`;
     if (diff < 0) {
       const through = Math.max(0, -diff - state.shield);
-      return `Your strike <b>${total}</b> vs Keeper <b>${power}</b>${harmony} → <span class="bad">you take ${through}</span>${state.shield ? ` (shield ${state.shield})` : ""}`;
+      return `Strike <b>${total}</b> vs Keeper <b>${power}</b>${harmony} → <span class="bad">you take ${through}</span>${state.shield ? ` (shield ${state.shield})` : ""}`;
     }
-    return `Your strike <b>${total}</b> vs Keeper <b>${power}</b>${harmony} → <span class="even">blades clash, nobody bleeds</span>`;
+    return `Strike <b>${total}</b> vs Keeper <b>${power}</b>${harmony} → <span class="even">blades clash, nobody bleeds</span>`;
   }
   if (intent.kind === "guard") {
     const through = Math.max(0, total - power);
-    return `Your strike <b>${total}</b> vs shield <b>${power}</b>${harmony} → ${through ? `<span class="good">Keeper takes ${through}</span>` : '<span class="even">fully blocked</span>'}`;
+    return `Strike <b>${total}</b> vs shield <b>${power}</b>${harmony} → ${through ? `<span class="good">Keeper takes ${through}</span>` : '<span class="even">fully blocked</span>'}`;
   }
   if (intent.kind === "mend") {
-    return `Your strike <b>${total}</b>${harmony} lands in full → <span class="good">Keeper takes ${total}</span>, then mends ${power}`;
+    return `Strike <b>${total}</b>${harmony} lands in full → <span class="good">Keeper takes ${total}</span>, then mends ${power}`;
   }
   return `No incoming strike${harmony} → <span class="good">Keeper takes ${total}</span>, but its next blow gains +4`;
 }
@@ -145,7 +160,15 @@ function unplayCard(uid) {
   if (state.phase !== "play") return;
   const index = state.played.findIndex((c) => c.uid === uid);
   if (index === -1) return;
-  const [card] = state.played.splice(index, 1);
+  const card = state.played[index];
+  if (card.effect) {
+    // Its effect already happened (draw, mend, surge…); taking it back would
+    // duplicate the effect, so effect cards stay committed once played.
+    sfx.denied();
+    announce(`${card.name} is committed — its effect already happened.`);
+    return;
+  }
+  state.played.splice(index, 1);
   state.energy += card.cost;
   if (card.kind === "guard") state.shield = Math.max(0, state.shield - card.power);
   state.hand.push(card);
@@ -182,7 +205,7 @@ function resolveTurn() {
   if (state.phase !== "play") return;
   state.phase = "resolving";
   ui.endTurn.disabled = true;
-  const { total, harmonyPairs } = strikePreview();
+  const { total, harmonyPairs, fullCurrent } = strikePreview();
   const intent = state.intent;
   const power = effectiveIntentPower();
   state.lastStrike = total;
@@ -190,7 +213,12 @@ function resolveTurn() {
   state.harmonies += harmonyPairs;
   if (harmonyPairs) {
     state.shield += harmonyPairs * 2;
-    floater(ui.floaters, `Harmony! ⛨ +${harmonyPairs * 2}`, "shield", 50, 52);
+    floater(ui.floaters, `Harmony! ⛨ +${harmonyPairs * 2}`, "shield", 42, 52);
+  }
+  if (fullCurrent) {
+    state.fullCurrents += 1;
+    state.shield += 2;
+    floater(ui.floaters, "Full Current! ⛨ +2", "info", 60, 52);
   }
   for (const node of ui.playedRow.children) node.classList.add("lunging");
 
@@ -215,7 +243,7 @@ function resolveTurn() {
     if (keeperDamage > 0) {
       state.keeperLife -= keeperDamage;
       state.damageDealt += keeperDamage;
-      state.score += keeperDamage * 10 + (harmonyPairs ? 25 : 0);
+      state.score += keeperDamage * 10 + (harmonyPairs ? 25 : 0) + (fullCurrent ? 40 : 0);
       sfx.hit(keeperDamage >= 6);
       floater(ui.floaters, `−${keeperDamage}`, "damage", 26, 24);
       if (keeperDamage >= 6) shake();
@@ -299,7 +327,7 @@ function renderAll() {
   ui.playedRow.innerHTML = "";
   for (const card of state.played) {
     const node = cardFace(card, { advantage: card.kind === "strike" ? advantageOf(card.element, state.intent.element) : 0 });
-    node.title = "Click to take this card back";
+    node.title = card.effect ? "Committed — its effect already happened" : "Click to take this card back";
     node.addEventListener("click", () => unplayCard(card.uid));
     ui.playedRow.append(node);
   }
@@ -328,20 +356,21 @@ function shotScene(name) {
     ui.title.classList.remove("hidden");
     return;
   }
-  // A mid-duel table: round 4, wounds on both sides, a counter and a Harmony
-  // pair already played, shield up, the Keeper about to strike with Tide.
-  state.round = 4;
+  // A mid-duel table: round 7, wounds on both sides, and a four-card combo
+  // already played — a Grove Harmony pair plus Storm and Ember strikes for
+  // Full Current — against the Keeper's face-up Tide attack.
+  state.round = 7;
   state.keeperLife = 21;
   state.playerLife = 24;
   state.score = 340;
   state.damageDealt = 15;
   state.intent = { kind: "attack", element: "tide", power: 8, name: "Crushing Wave", surgeBonus: 0 };
   const pick = (id) => state.deck.find((c) => c.id === id) || state.hand.find((c) => c.id === id);
-  state.played = [pick("thorn-volley"), pick("briar-fist"), pick("ember-ward")].filter(Boolean);
+  state.played = [pick("thorn-volley"), pick("briar-fist"), pick("static-sprite"), pick("cinder-imp")].filter(Boolean);
   state.shield = 4;
   state.energy = 1;
-  state.maxEnergy = 4;
-  const wanted = ["magma-maw", "sky-harpoon", "seed-drift", "still-water", "cinder-imp"];
+  state.maxEnergy = 6;
+  const wanted = ["magma-maw", "sky-harpoon", "seed-drift", "still-water", "ash-lance"];
   state.hand = wanted.map(pick).filter(Boolean);
   if (name === "victory" || name === "defeat") {
     const won = name === "victory";
