@@ -1,7 +1,10 @@
-// DOM rendering for Ember & Tide: card faces, life bars, energy orbs,
-// floating combat numbers and the drifting ember-and-spray backdrop.
+// DOM rendering for Ember & Tide: card faces with rarity gems and status
+// keywords, the campaign sigil strip, relic chips, status chips, life bars,
+// energy orbs, floating combat numbers and the ember-and-spray backdrop.
 
-import { ELEMENTS, SIGILS } from "./cards.js";
+import { ELEMENTS, RARITIES, SIGILS } from "./cards.js";
+import { STATUS_DEFS } from "./effects.js";
+import { KEEPERS } from "./campaign.js";
 
 export function el(tag, className, html) {
   const node = document.createElement(tag);
@@ -12,28 +15,38 @@ export function el(tag, className, html) {
 
 export function cardFace(card, options = {}) {
   const element = ELEMENTS[card.element];
-  const node = el("button", `card kind-${card.kind} element-${card.element}`);
+  const rarity = RARITIES[card.rarity || "common"];
+  const node = el("button", `card kind-${card.kind} element-${card.element} rarity-${rarity.id}`);
   node.type = "button";
   node.style.setProperty("--element", element.color);
   node.style.setProperty("--element-deep", element.deep);
-  node.dataset.uid = card.uid;
+  node.style.setProperty("--rarity", rarity.color);
+  node.dataset.uid = card.uid || card.id;
+  node.dataset.cardId = card.id;
   const pips = "◆".repeat(card.cost) || "◇";
   const powerLabel = card.kind === "guard" ? "SHIELD" : card.kind === "strike" ? "POWER" : "TRICK";
   const advantage = options.advantage || 0;
   const advBadge = advantage > 0
-    ? '<span class="adv-badge good">▲ +2 counter</span>'
+    ? `<span class="adv-badge good">▲ +${advantage} counter</span>`
     : advantage < 0
       ? '<span class="adv-badge bad">▼ −1 resisted</span>'
       : "";
+  const statusDef = card.status ? STATUS_DEFS[card.status.type] : null;
+  const statusChip = statusDef
+    ? `<span class="card-status status-${statusDef.id}" title="${statusDef.blurb}">${statusDef.icon} ${statusDef.name.toUpperCase()} ${card.status.stacks}</span>`
+    : "";
   node.innerHTML = `
     <span class="card-cost" title="Energy cost ${card.cost}">${pips}<small>${card.cost}</small></span>
+    <span class="rarity-gem" title="${rarity.name}">${rarity.gem}</span>
     <span class="card-sigil">${SIGILS[card.element]}</span>
     <span class="card-name">${card.name}</span>
-    <span class="card-element">${element.name} · ${card.kind}</span>
+    <span class="card-element">${element.name} · ${rarity.name}</span>
     <span class="card-power"><strong>${card.kind === "trick" ? "✦" : card.power}</strong><small>${powerLabel}</small></span>
+    ${statusChip}
     <span class="card-text">${card.text}</span>
     ${advBadge}`;
-  node.setAttribute("aria-label", `${card.name}, ${element.name} ${card.kind}, cost ${card.cost}, power ${card.power}. ${card.text}`);
+  node.setAttribute("aria-label",
+    `${card.name}, ${rarity.name} ${element.name} ${card.kind}, cost ${card.cost}, power ${card.power}. ${card.text}`);
   return node;
 }
 
@@ -45,17 +58,69 @@ export function cardBack(label = "Keeper") {
 export function intentFace(intent) {
   const element = ELEMENTS[intent.element];
   const icons = { attack: "⚔", guard: "⛨", mend: "✚", surge: "≋" };
-  const node = el("div", `intent-card kind-${intent.kind}`);
+  const node = el("div", `intent-card kind-${intent.kind}${intent.enraged ? " enraged" : ""}`);
   node.style.setProperty("--element", element.color);
   node.style.setProperty("--element-deep", element.deep);
   node.innerHTML = `
     <span class="intent-kind">${icons[intent.kind]} ${intent.kind.toUpperCase()}</span>
+    ${intent.enraged ? '<span class="enraged-label">⚠ ENRAGED · SECOND CURRENT</span>' : ""}
     <span class="intent-sigil">${SIGILS[intent.element]}</span>
     <span class="intent-name">${intent.name}</span>
     <span class="intent-power"><strong>${intent.kind === "surge" ? "+4" : intent.power}</strong>
     <small>${intent.kind === "attack" ? "STRIKE" : intent.kind === "guard" ? "SHIELD" : intent.kind === "mend" ? "MEND" : "NEXT BLOW"}</small></span>
     <span class="intent-element">${element.name} current</span>`;
   return node;
+}
+
+// The campaign strip: four Keeper sigils, defeated ones lit gold, the
+// current one pulsing, the rest dimmed — progress readable at a glance.
+export function renderCampaignStrip(node, campaign, mode) {
+  node.innerHTML = "";
+  if (mode !== "campaign" || !campaign) {
+    node.append(el("span", "strip-label", "⚔ Single duel"));
+    node.append(el("span", "strip-note", "40-card pool · Burn / Root / Static / Soak"));
+    return;
+  }
+  node.append(el("span", "strip-label", `Campaign · Keeper ${Math.min(campaign.stage + 1, 4)}/4`));
+  const sigils = el("span", "campaign-sigils");
+  KEEPERS.forEach((keeper, index) => {
+    const stateClass = campaign.finished || index < campaign.stage
+      ? "defeated"
+      : index === campaign.stage ? "current" : "waiting";
+    const chip = el("span", `keeper-sigil element-${keeper.element} ${stateClass}`,
+      `<span class="keeper-sigil-icon">${SIGILS[keeper.element]}</span><span class="keeper-sigil-name">${keeper.shortName || keeper.name}</span>${stateClass === "defeated" ? '<span class="keeper-sigil-check">✓</span>' : ""}`);
+    chip.title = `${keeper.name}, ${keeper.title}${stateClass === "defeated" ? " — defeated" : stateClass === "current" ? " — current duel" : ""}`;
+    chip.style.setProperty("--element", ELEMENTS[keeper.element].color);
+    sigils.append(chip);
+    if (index < KEEPERS.length - 1) sigils.append(el("span", "sigil-arrow", "→"));
+  });
+  node.append(sigils);
+}
+
+export function renderRelicStrip(node, ownedRelics) {
+  node.innerHTML = "";
+  if (!ownedRelics.length) {
+    node.append(el("span", "relic-empty", "Relics: none yet — win a duel, draft one"));
+    return;
+  }
+  node.append(el("span", "relic-label", "Relics"));
+  for (const relic of ownedRelics) {
+    const chip = el("span", `relic-chip element-${relic.element}`,
+      `<span class="relic-icon">${relic.icon}</span> ${relic.shortName || relic.name}`);
+    chip.title = `${relic.name}: ${relic.text}`;
+    chip.style.setProperty("--element", ELEMENTS[relic.element].color);
+    node.append(chip);
+  }
+}
+
+export function renderStatusChips(node, chips) {
+  node.innerHTML = "";
+  for (const chip of chips) {
+    const node2 = el("span", `status-chip status-${chip.type}`, chip.label);
+    node2.title = chip.title;
+    node2.style.setProperty("--status", chip.color);
+    node.append(node2);
+  }
 }
 
 export function renderLifeBar(fillNode, textNode, life, maxLife) {

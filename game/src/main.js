@@ -1,42 +1,103 @@
-// Ember & Tide — game flow: duel state, playing cards, resolving the strike
-// against the Keeper's face-up intent, keyboard and mouse input, and the
-// deterministic scenes used for screenshots (?shot=title|table|victory|defeat).
+// Ember & Tide — game flow: the four-Keeper campaign with drafts and
+// relics, single duels, playing cards, status keywords ticking at round
+// start, resolving the strike against the Keeper's face-up intent, and
+// keyboard + mouse input. No network requests; ?seed= replays a run.
 
-import { ELEMENTS, ELEMENT_ORDER, advantageOf, buildDeck, makeRng, shuffle } from "./cards.js";
+import { ELEMENTS, ELEMENT_ORDER, advantageOf, buildDeck, countersIntent, makeRng, shuffle } from "./cards.js";
 import { DIFFICULTIES, chooseIntent, intentBlurb, keeperTaunt, nextElement } from "./keeper-ai.js";
-import { cardBack, cardFace, el, floater, intentFace, renderEnergy, renderLifeBar, startBackdrop } from "./render.js";
+import {
+  KEEPERS, campaignProgressLabel, describeDraftChoice, hasRelic, isEnraged,
+  keeperForStage, newCampaignState, relicBurnTickBonus, relicById,
+  relicCounterBonus, relicDrawsOnFullCurrent, relicDuelStartShield,
+  relicFullCurrentBonus, relicHarmonyEnergy, relicMendBonus,
+  relicRootBonus, relicRoundEnergyBonus, relicRoundStartShield,
+  relicRoundWinMend, rollDraftChoices,
+} from "./campaign.js";
+import {
+  applyCardStatus, burnTickDamage, decayBurnAfterTick, decaySoakAfterTick,
+  decayStatusesAfterRound, dischargeStatic, emptyStatusState,
+  rootIntentReduction, soakRoundStart, staticCounterBonus, statusChipsFor,
+} from "./effects.js";
+import {
+  cardBack, cardFace, el, floater, intentFace, renderCampaignStrip,
+  renderEnergy, renderLifeBar, renderRelicStrip, renderStatusChips, startBackdrop,
+} from "./render.js";
 import { sfx, toggleMute } from "./audio.js";
 
-const PLAYER_LIFE = 32;
+const PLAYER_LIFE = 34;
 const HAND_TARGET = 5;
 const HAND_MAX = 7;
+const CAMPAIGN_HEAL = 12;
 
 const $ = (id) => document.getElementById(id);
 const ui = {
+  campaignProgress: $("campaign-progress"), relicStrip: $("relic-strip"),
+  keeperFighter: $("keeper-fighter"), keeperName: $("keeper-name"), keeperTitle: $("keeper-title"),
   keeperLifeFill: $("keeper-life-fill"), keeperLifeText: $("keeper-life-text"),
   playerLifeFill: $("player-life-fill"), playerLifeText: $("player-life-text"),
+  keeperStatus: $("keeper-status"), playerStatus: $("player-status"),
   taunt: $("keeper-taunt"), keeperHand: $("keeper-hand"),
   intentSlot: $("intent-slot"), intentBlurb: $("intent-blurb"), cycleLine: $("cycle-line"),
   deckCount: $("deck-count"), discardCount: $("discard-count"), roundCount: $("round-count"),
+  comboBanner: $("combo-banner"),
   playedRow: $("played-row"), versus: $("versus-text"), battlefield: $("battlefield"),
   hand: $("hand"), energy: $("energy"), shield: $("player-shield"), score: $("score"),
   endTurn: $("end-turn"), floaters: $("floaters"), status: $("status"),
   title: $("title-screen"), help: $("help-screen"), end: $("end-screen"),
+  draft: $("draft-screen"), draftKicker: $("draft-kicker"), draftTitle: $("draft-title"),
+  draftText: $("draft-text"), draftChoices: $("draft-choices"),
+  endRelics: $("end-relics"),
 };
 
 let state = null;
+let selectedMode = "campaign";
+let selectedDifficulty = "standard";
+const urlSeed = Number(new URLSearchParams(location.search).get("seed")) || null;
 
-function newDuel(difficulty, seed) {
-  const rng = makeRng(seed);
-  const keeperMaxLife = DIFFICULTIES[difficulty].keeperLife;
+function ownedRelicIds() {
+  return state && state.campaign ? state.campaign.relics : [];
+}
+
+function ownedRelics() {
+  return ownedRelicIds().map(relicById).filter(Boolean);
+}
+
+// One duel's state. In campaign mode the campaign object (stage, relics,
+// drafted cards) and the player's life/score carry between Keepers.
+function makeDuelState({ mode, difficulty, seed, campaign, playerLife, carry }) {
+  const rng = makeRng(seed + (campaign ? campaign.stage * 7919 : 0));
+  const keeper = mode === "campaign" ? keeperForStage(campaign.stage) : null;
+  const keeperMaxLife = keeper
+    ? Math.round(keeper.life * DIFFICULTIES[difficulty].lifeScale)
+    : DIFFICULTIES[difficulty].keeperLife;
   return {
-    difficulty, rng, seed,
+    mode, difficulty, seed, rng, campaign, keeper,
     round: 1, phase: "title",
-    playerLife: PLAYER_LIFE, playerMaxLife: PLAYER_LIFE, shield: 0,
+    playerLife, playerMaxLife: PLAYER_LIFE, shield: 0,
     keeperLife: keeperMaxLife, keeperMaxLife,
-    deck: buildDeck(rng), discard: [], hand: [], played: [],
+    deck: buildDeck(rng, campaign ? campaign.draftedCards : []),
+    discard: [], hand: [], played: [],
     energy: 3, maxEnergy: 3, intent: null, surgeBonus: 0, weakened: 0,
-    lastStrike: 0, score: 0, damageDealt: 0, bestStrike: 0, harmonies: 0, fullCurrents: 0,
+    statuses: emptyStatusState(),
+    bonusEnergyNext: 0, harmonyEnergyGranted: 0,
+    bannerText: keeper ? `“${keeper.intro}”` : "",
+    draftChoices: [],
+    lastStrike: 0,
+    score: carry.score, damageDealt: carry.damageDealt,
+    bestStrike: carry.bestStrike, harmonies: carry.harmonies,
+    fullCurrents: carry.fullCurrents,
+  };
+}
+
+function freshCarry() {
+  return { score: 0, damageDealt: 0, bestStrike: 0, harmonies: 0, fullCurrents: 0 };
+}
+
+function carryFromState() {
+  return {
+    score: state.score, damageDealt: state.damageDealt,
+    bestStrike: state.bestStrike, harmonies: state.harmonies,
+    fullCurrents: state.fullCurrents,
   };
 }
 
@@ -50,39 +111,85 @@ function drawCards(count) {
   }
 }
 
+// Round start order matters and is readable on the table: Burn ticks on
+// the Keeper, Soak settles on you, energy refills, then the intent flips.
 function startRound() {
-  state.maxEnergy = Math.min(3 + Math.floor((state.round - 1) / 2), 6);
+  const owned = ownedRelicIds();
+
+  const burn = burnTickDamage(state.statuses.keeper.burn, relicBurnTickBonus(owned));
+  if (burn > 0) {
+    state.keeperLife -= burn;
+    state.damageDealt += burn;
+    state.score += burn * 10;
+    floater(ui.floaters, `▲ Burn −${burn}`, "damage", 26, 20);
+    decayBurnAfterTick(state.statuses);
+    if (state.keeperLife <= 0) {
+      state.phase = "resolving";
+      renderAll();
+      announce(`Burn finishes ${state.keeper ? state.keeper.name : "the Keeper"}!`);
+      setTimeout(() => endDuel(true), 800);
+      return;
+    }
+  }
+
+  const soak = soakRoundStart(state.statuses.player.soak);
+  if (soak.shield > 0) {
+    floater(ui.floaters, `● Soak ⛨ +${soak.shield} ✚ +${soak.mend}`, "shield", 24, 64);
+    decaySoakAfterTick(state.statuses);
+  }
+  if (soak.mend > 0) {
+    state.playerLife = Math.min(state.playerMaxLife, state.playerLife + soak.mend);
+  }
+
+  state.shield = relicRoundStartShield(owned)
+    + (state.round === 1 ? relicDuelStartShield(owned) : 0)
+    + soak.shield;
+  const baseEnergy = Math.min(3 + Math.floor((state.round - 1) / 2), 6);
+  state.maxEnergy = baseEnergy + relicRoundEnergyBonus(owned) + state.bonusEnergyNext;
   state.energy = state.maxEnergy;
-  state.shield = 0;
+  state.bonusEnergyNext = 0;
   state.played = [];
   state.weakened = 0;
+  state.harmonyEnergyGranted = 0;
   drawCards(HAND_TARGET - state.hand.length);
   state.intent = chooseIntent({
     round: state.round, keeperLife: state.keeperLife, keeperMaxLife: state.keeperMaxLife,
-    lastStrike: state.lastStrike, surgeBonus: state.surgeBonus, difficulty: state.difficulty,
+    lastStrike: state.lastStrike, surgeBonus: state.surgeBonus,
+    difficulty: state.difficulty, keeper: state.keeper,
   }, state.rng);
   state.surgeBonus = 0;
   state.phase = "play";
+  ui.endTurn.disabled = false;
   sfx.deal();
   renderAll();
-  announce(`Round ${state.round}. The Keeper intends ${state.intent.name}, ${state.intent.kind} ${state.intent.power}.`);
+  announce(`Round ${state.round}. ${state.keeper ? state.keeper.name : "The Keeper"} intends ${state.intent.name}, ${state.intent.kind} ${state.intent.power}${state.intent.enraged ? ", enraged" : ""}.`);
+}
+
+function rootReduction() {
+  return rootIntentReduction(state.statuses.keeper.root, relicRootBonus(ownedRelicIds()));
 }
 
 function effectiveIntentPower() {
-  return Math.max(0, state.intent.power - state.weakened);
+  return Math.max(0, state.intent.power - state.weakened - rootReduction());
 }
 
-// The live maths behind the versus banner: strike total with element counters,
-// Harmony pairs, pierce and the Full Current combo, against the visible intent.
+// The live maths behind the versus banner: strike total with element
+// counters (and the Counterweight Sigil), Harmony pairs, pierce, Static
+// discharge and the Full Current combo, against the visible intent.
 // Harmony rewards doubling down on one element; Full Current rewards the
-// opposite plan — strikes from at least three different currents in one turn
-// resonate for +3 strike and, on resolution, +2 shield. Holding both plans
-// in one hand is the duel's central decision.
+// opposite plan — strikes from at least three different currents.
 function strikePreview() {
+  const owned = ownedRelicIds();
   const strikes = state.played.filter((c) => c.kind === "strike");
   let total = 0;
+  let counteringStrikes = 0;
   for (const card of strikes) {
-    total += Math.max(0, card.power + advantageOf(card.element, state.intent.element));
+    let power = card.power + advantageOf(card.element, state.intent.element);
+    if (countersIntent(card.element, state.intent.element)) {
+      counteringStrikes += 1;
+      power += relicCounterBonus(owned);
+    }
+    total += Math.max(0, power);
     if (card.effect === "pierce" && state.intent.kind === "guard") total += 3;
   }
   let harmonyPairs = 0;
@@ -92,14 +199,18 @@ function strikePreview() {
   total += harmonyPairs * 2;
   const currentsPlayed = new Set(strikes.map((c) => c.element)).size;
   const fullCurrent = currentsPlayed >= 3;
-  if (fullCurrent) total += 3;
-  return { total, harmonyPairs, fullCurrent, currentsPlayed };
+  const fullCurrentValue = 3 + relicFullCurrentBonus(owned);
+  if (fullCurrent) total += fullCurrentValue;
+  const staticBonus = staticCounterBonus(state.statuses.player.static, counteringStrikes);
+  total += staticBonus;
+  return { total, harmonyPairs, fullCurrent, fullCurrentValue, currentsPlayed, counteringStrikes, staticBonus };
 }
 
-function comboText({ harmonyPairs, fullCurrent }) {
+function comboText({ harmonyPairs, fullCurrent, fullCurrentValue, staticBonus }) {
   const parts = [];
   if (harmonyPairs) parts.push(`Harmony +${harmonyPairs * 2}`);
-  if (fullCurrent) parts.push("Full Current +3");
+  if (fullCurrent) parts.push(`Full Current +${fullCurrentValue}`);
+  if (staticBonus) parts.push(`Static +${staticBonus}`);
   return parts.length ? ` · ${parts.join(" · ")}` : "";
 }
 
@@ -108,24 +219,26 @@ function previewText() {
   const { total } = preview;
   const intent = state.intent;
   const power = effectiveIntentPower();
-  const harmony = comboText(preview);
+  const combo = comboText(preview);
+  const rootNote = rootReduction() > 0 ? ` (Root −${rootReduction()})` : "";
   if (intent.kind === "attack") {
     const diff = total - power;
-    if (diff > 0) return `Strike <b>${total}</b> vs Keeper <b>${power}</b>${harmony} → <span class="good">Keeper takes ${diff}</span>`;
+    if (diff > 0) return `Strike <b>${total}</b> vs Keeper <b>${power}</b>${rootNote}${combo} → <span class="good">Keeper takes ${diff}</span>`;
     if (diff < 0) {
-      const through = Math.max(0, -diff - state.shield);
-      return `Strike <b>${total}</b> vs Keeper <b>${power}</b>${harmony} → <span class="bad">you take ${through}</span>${state.shield ? ` (shield ${state.shield})` : ""}`;
+      const shieldTotal = state.shield + preview.harmonyPairs * 2 + (preview.fullCurrent ? 2 : 0);
+      const through = Math.max(0, -diff - shieldTotal);
+      return `Strike <b>${total}</b> vs Keeper <b>${power}</b>${rootNote}${combo} → <span class="bad">you take ${through}</span>${shieldTotal ? ` (shield ${shieldTotal})` : ""}`;
     }
-    return `Strike <b>${total}</b> vs Keeper <b>${power}</b>${harmony} → <span class="even">blades clash, nobody bleeds</span>`;
+    return `Strike <b>${total}</b> vs Keeper <b>${power}</b>${rootNote}${combo} → <span class="even">blades clash, nobody bleeds</span>`;
   }
   if (intent.kind === "guard") {
     const through = Math.max(0, total - power);
-    return `Strike <b>${total}</b> vs shield <b>${power}</b>${harmony} → ${through ? `<span class="good">Keeper takes ${through}</span>` : '<span class="even">fully blocked</span>'}`;
+    return `Strike <b>${total}</b> vs shield <b>${power}</b>${rootNote}${combo} → ${through ? `<span class="good">Keeper takes ${through}</span>` : '<span class="even">fully blocked</span>'}`;
   }
   if (intent.kind === "mend") {
-    return `Strike <b>${total}</b>${harmony} lands in full → <span class="good">Keeper takes ${total}</span>, then mends ${power}`;
+    return `Strike <b>${total}</b>${combo} lands in full → <span class="good">Keeper takes ${total}</span>, then mends ${power}`;
   }
-  return `No incoming strike${harmony} → <span class="good">Keeper takes ${total}</span>, but its next blow gains +4`;
+  return `No incoming strike${combo} → <span class="good">Keeper takes ${total}</span>, but its next blow gains +4`;
 }
 
 function playCard(uid) {
@@ -140,6 +253,12 @@ function playCard(uid) {
   }
   state.hand.splice(index, 1);
   state.energy -= card.cost;
+  state.bannerText = "";
+  const statusNote = applyCardStatus(state.statuses, card);
+  if (statusNote) {
+    const onKeeper = card.status.type === "burn" || card.status.type === "root";
+    floater(ui.floaters, statusNote, "info", onKeeper ? 30 : 24, onKeeper ? 26 : 60);
+  }
   if (card.kind === "trick") {
     applyEffect(card);
     state.discard.push(card);
@@ -153,6 +272,14 @@ function playCard(uid) {
     } else sfx.play();
     if (card.effect) applyEffect(card);
   }
+  // Emberheart Charm: forming a Harmony pair refunds energy at once.
+  const { harmonyPairs } = strikePreview();
+  const refund = relicHarmonyEnergy(ownedRelicIds(), harmonyPairs, state.harmonyEnergyGranted);
+  if (refund > 0) {
+    state.harmonyEnergyGranted += refund;
+    state.energy += refund;
+    floater(ui.floaters, `▲ Harmony ◆ +${refund}`, "info", 82, 62);
+  }
   renderAll();
 }
 
@@ -161,9 +288,9 @@ function unplayCard(uid) {
   const index = state.played.findIndex((c) => c.uid === uid);
   if (index === -1) return;
   const card = state.played[index];
-  if (card.effect) {
-    // Its effect already happened (draw, mend, surge…); taking it back would
-    // duplicate the effect, so effect cards stay committed once played.
+  if (card.effect || card.status) {
+    // Its effect or status already happened; taking it back would
+    // duplicate it, so such cards stay committed once played.
     sfx.denied();
     announce(`${card.name} is committed — its effect already happened.`);
     return;
@@ -177,12 +304,13 @@ function unplayCard(uid) {
 }
 
 function applyEffect(card) {
+  const mendBonus = relicMendBonus(ownedRelicIds());
   switch (card.effect) {
     case "draw1": drawCards(1); break;
     case "draw2": drawCards(2); floater(ui.floaters, "Draw 2", "info", 50, 66); break;
-    case "mend2": mendPlayer(2); break;
-    case "mend3": mendPlayer(3); break;
-    case "mend4": mendPlayer(4); break;
+    case "mend2": mendPlayer(2 + mendBonus); break;
+    case "mend3": mendPlayer(3 + mendBonus); break;
+    case "mend4": mendPlayer(4 + mendBonus); break;
     case "surge": state.energy += 1; floater(ui.floaters, "◆ +1 energy", "info", 84, 66); break;
     case "weaken":
       state.weakened += 3;
@@ -205,7 +333,9 @@ function resolveTurn() {
   if (state.phase !== "play") return;
   state.phase = "resolving";
   ui.endTurn.disabled = true;
-  const { total, harmonyPairs, fullCurrent } = strikePreview();
+  const owned = ownedRelicIds();
+  const preview = strikePreview();
+  const { total, harmonyPairs, fullCurrent } = preview;
   const intent = state.intent;
   const power = effectiveIntentPower();
   state.lastStrike = total;
@@ -219,6 +349,14 @@ function resolveTurn() {
     state.fullCurrents += 1;
     state.shield += 2;
     floater(ui.floaters, "Full Current! ⛨ +2", "info", 60, 52);
+    if (relicDrawsOnFullCurrent(owned)) {
+      drawCards(1);
+      floater(ui.floaters, "⚡ Stormglass: draw 1", "info", 68, 60);
+    }
+  }
+  if (preview.staticBonus > 0) {
+    dischargeStatic(state.statuses);
+    floater(ui.floaters, `⚡ Static +${preview.staticBonus}`, "info", 50, 38);
   }
   for (const node of ui.playedRow.children) node.classList.add("lunging");
 
@@ -258,12 +396,26 @@ function resolveTurn() {
       floater(ui.floaters, "Clash!", "info", 50, 44);
       sfx.guard();
     }
+    const roundWinMend = relicRoundWinMend(owned, keeperDamage, playerDamage);
+    if (roundWinMend > 0 && state.playerLife > 0) {
+      mendPlayer(roundWinMend);
+      floater(ui.floaters, "● Tidepool mend", "heal", 30, 66);
+    }
+    // Second Wind Banner: once per campaign, death is refused.
+    if (state.playerLife <= 0 && state.campaign
+      && hasRelic(owned, "second-wind-banner") && !state.campaign.secondWindUsed) {
+      state.campaign.secondWindUsed = true;
+      state.playerLife = 1;
+      floater(ui.floaters, "⚡ SECOND WIND!", "info", 30, 58);
+      announce("The Second Wind Banner flares — you survive at 1 life!");
+      sfx.win();
+    }
+    decayStatusesAfterRound(state.statuses);
     state.discard.push(...state.played);
     state.played = [];
     renderAll();
 
     setTimeout(() => {
-      ui.endTurn.disabled = false;
       if (state.keeperLife <= 0) return endDuel(true);
       if (state.playerLife <= 0) return endDuel(false);
       state.round += 1;
@@ -278,62 +430,220 @@ function shake() {
   ui.battlefield.classList.add("shake");
 }
 
+// A duel ends one of three ways: draft (campaign, Keepers remain),
+// campaign victory, or defeat with the progress you reached.
 function endDuel(won) {
   state.phase = "over";
+  ui.endTurn.disabled = false;
   if (won) {
-    state.score += state.playerLife * 15 + Math.max(0, 400 - state.round * 25);
+    state.score += state.playerLife * 10 + Math.max(0, 300 - state.round * 20);
     sfx.win();
   } else sfx.lose();
+
+  if (won && state.mode === "campaign" && state.campaign.stage < KEEPERS.length - 1) {
+    state.campaign.wins += 1;
+    const healed = Math.min(CAMPAIGN_HEAL, state.playerMaxLife - state.playerLife);
+    state.playerLife += healed;
+    showDraft(healed);
+    renderAll();
+    return;
+  }
+  if (state.mode === "campaign") {
+    state.campaign.wins += won ? 1 : 0;
+    state.campaign.finished = won;
+    state.campaign.score = state.score;
+  }
+  showEndScreen(won);
+  renderAll();
+}
+
+function showDraft(healed) {
+  const campaign = state.campaign;
+  const defeated = keeperForStage(campaign.stage);
+  const next = keeperForStage(campaign.stage + 1);
+  state.draftChoices = rollDraftChoices(state.rng, campaign.relics, campaign.draftedCards);
+  ui.draftKicker.textContent = `Victory — Keeper ${campaign.stage + 1} of 4 defeated`;
+  ui.draftTitle.textContent = "Choose your reward";
+  ui.draftText.innerHTML = `<strong>${defeated.name}</strong> bows to the currents. `
+    + `You mend ${healed} life (${state.playerLife}/${state.playerMaxLife}). `
+    + `Next: <strong>${next.name}, ${next.title}</strong> — “${next.intro}” `
+    + `Draft 1 of 3: a rare/epic card joins your deck, or take a relic for the rest of the campaign.`;
+  ui.draftChoices.innerHTML = "";
+  state.draftChoices.forEach((choice, index) => {
+    const tile = el("div", `draft-choice draft-${choice.type}`);
+    tile.setAttribute("role", "button");
+    tile.tabIndex = 0;
+    tile.dataset.choiceIndex = String(index);
+    if (choice.type === "card") {
+      tile.append(cardFace({ ...choice.card, uid: `draft-${choice.card.id}` }));
+      tile.append(el("p", "draft-note", `◆ ${describeDraftChoice(choice)}`));
+    } else {
+      const relic = choice.relic;
+      const tileInner = el("div", `relic-tile element-${relic.element}`,
+        `<span class="relic-tile-icon">${relic.icon}</span>`
+        + `<span class="relic-tile-name">${relic.name}</span>`
+        + `<span class="relic-tile-kind">RELIC</span>`
+        + `<span class="relic-tile-text">${relic.text}</span>`);
+      tileInner.style.setProperty("--element", ELEMENTS[relic.element].color);
+      tileInner.style.setProperty("--element-deep", ELEMENTS[relic.element].deep);
+      tile.append(tileInner);
+      tile.append(el("p", "draft-note", "✦ Relic — yours for the campaign"));
+    }
+    tile.append(el("span", "draft-key", String(index + 1)));
+    tile.addEventListener("click", () => chooseDraft(index));
+    ui.draftChoices.append(tile);
+  });
+  ui.draft.classList.remove("hidden");
+  announce(`Victory over ${defeated.name}. Choose one of three rewards.`);
+}
+
+function chooseDraft(index) {
+  if (ui.draft.classList.contains("hidden")) return;
+  const choice = state.draftChoices[index];
+  if (!choice) return;
+  const campaign = state.campaign;
+  if (choice.type === "card") {
+    campaign.draftedCards.push(choice.card.id);
+    announce(`${choice.card.name} joins your deck.`);
+  } else {
+    campaign.relics.push(choice.relic.id);
+    announce(`${choice.relic.name} is yours: ${choice.relic.text}`);
+  }
+  sfx.select();
+  ui.draft.classList.add("hidden");
+  campaign.stage += 1;
+  const carry = carryFromState();
+  const playerLife = state.playerLife;
+  state = makeDuelState({
+    mode: "campaign", difficulty: state.difficulty, seed: state.seed,
+    campaign, playerLife, carry,
+  });
+  startRound();
+}
+
+function showEndScreen(won) {
+  const campaign = state.campaign;
   const stars = !won ? "☆☆☆" : state.playerLife >= 20 ? "★★★" : state.playerLife >= 10 ? "★★☆" : "★☆☆";
   const card = ui.end.querySelector(".end-card");
   card.className = `title-card end-card ${won ? "victory" : "defeat"}`;
-  $("end-kicker").textContent = won ? "The Keeper bows to the currents" : "The currents close over you";
-  $("end-title").textContent = won ? "Victory!" : "Defeat";
+  if (state.mode === "campaign" && won) {
+    ui.end.querySelector("#end-kicker").textContent = "Campaign complete — all four currents bow";
+    $("end-title").textContent = "Campaign Victory!";
+    $("end-text").textContent = `Vesskar, Mother Bramble, Kaelith and the Drowned Queen all bow to you. `
+      + `You finish at ${state.playerLife} life with ${campaign.relics.length} relic${campaign.relics.length === 1 ? "" : "s"} `
+      + `and ${campaign.draftedCards.length} drafted card${campaign.draftedCards.length === 1 ? "" : "s"} in your deck. The four currents are yours, duellist.`;
+  } else if (state.mode === "campaign") {
+    const keeper = state.keeper;
+    ui.end.querySelector("#end-kicker").textContent = campaignProgressLabel(campaign.stage);
+    $("end-title").textContent = "Defeat";
+    $("end-text").textContent = `You fell to ${keeper.name}, ${keeper.title} — Keeper ${campaign.stage + 1} of 4, `
+      + `after defeating ${campaign.wins} Keeper${campaign.wins === 1 ? "" : "s"}. `
+      + `Read the intent, counter its element, draft for the next current — the campaign favours the prepared.`;
+  } else {
+    ui.end.querySelector("#end-kicker").textContent = won ? "The Keeper bows to the currents" : "The currents close over you";
+    $("end-title").textContent = won ? "Victory!" : "Defeat";
+    $("end-text").textContent = won
+      ? `In ${state.round} rounds you read every intent and turned the four currents against their Keeper. The duel is yours, ${DIFFICULTIES[state.difficulty].name} and all.`
+      : `The Keeper endures into round ${state.round}. Read its intent, counter its element, and pair your strikes for Harmony — the currents favour the patient.`;
+  }
   $("end-stars").textContent = stars;
-  $("end-text").textContent = won
-    ? `In ${state.round} rounds you read every intent and turned the four currents against their Keeper. The duel is yours, ${DIFFICULTIES[state.difficulty].name} and all.`
-    : `The Keeper endures into round ${state.round}. Read its intent, counter its element, and pair your strikes for Harmony — the currents favour the patient.`;
+  ui.endRelics.innerHTML = "";
+  if (campaign && (campaign.relics.length || campaign.draftedCards.length)) {
+    const row = el("div", "end-relic-row");
+    for (const relic of ownedRelics()) {
+      const chip = el("span", "relic-chip", `<span class="relic-icon">${relic.icon}</span> ${relic.name}`);
+      chip.title = relic.text;
+      chip.style.setProperty("--element", ELEMENTS[relic.element].color);
+      row.append(chip);
+    }
+    for (const id of campaign.draftedCards) {
+      const drafted = state.deck.concat(state.discard, state.hand).find((c) => c.id === id);
+      row.append(el("span", "relic-chip drafted-chip", `◆ ${drafted ? drafted.name : id}`));
+    }
+    ui.endRelics.append(row);
+  }
   $("end-stats").innerHTML = [
-    ["Score", state.score], ["Rounds", state.round],
+    ["Score", state.score],
+    [state.mode === "campaign" ? "Keepers beaten" : "Rounds",
+      state.mode === "campaign" ? `${campaign.wins} / 4` : state.round],
     ["Damage dealt", state.damageDealt], ["Best strike", state.bestStrike],
+    ["Harmonies", state.harmonies], ["Full Currents", state.fullCurrents],
   ].map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join("");
+  $("again-button").textContent = state.mode === "campaign" ? "New campaign ↺" : "Duel again ↺";
   ui.end.classList.remove("hidden");
-  announce(won ? "Victory! The Keeper is defeated." : "Defeat. The Keeper endures.");
-  renderAll();
+  announce(won ? "Victory!" : "Defeat.");
 }
 
 function announce(text) { ui.status.textContent = text; }
 
+function advantageBadgeValue(card) {
+  if (card.kind !== "strike") return 0;
+  const base = advantageOf(card.element, state.intent.element);
+  return base > 0 ? base + relicCounterBonus(ownedRelicIds()) : base;
+}
+
+function renderComboBanner() {
+  const preview = strikePreview();
+  const chips = [];
+  if (preview.harmonyPairs) chips.push(`<span class="combo-chip harmony-chip">✦ HARMONY ×${preview.harmonyPairs} · +${preview.harmonyPairs * 2} strike · +${preview.harmonyPairs * 2} shield</span>`);
+  if (preview.fullCurrent) chips.push(`<span class="combo-chip full-chip">≋ FULL CURRENT · +${preview.fullCurrentValue} strike · +2 shield</span>`);
+  if (preview.staticBonus) chips.push(`<span class="combo-chip static-chip">⚡ STATIC +${preview.staticBonus}</span>`);
+  if (preview.counteringStrikes) chips.push(`<span class="combo-chip counter-chip">▲ COUNTER ×${preview.counteringStrikes}</span>`);
+  if (chips.length) {
+    ui.comboBanner.innerHTML = chips.join("");
+    ui.comboBanner.classList.add("active");
+  } else if (state.bannerText) {
+    ui.comboBanner.innerHTML = `<span class="banner-intro">${state.bannerText}</span>`;
+    ui.comboBanner.classList.remove("active");
+  } else {
+    ui.comboBanner.innerHTML = '<span class="banner-hint">Harmony pairs double down · three currents make Full Current · Burn / Root / Static / Soak stack</span>';
+    ui.comboBanner.classList.remove("active");
+  }
+}
+
 function renderAll() {
+  renderCampaignStrip(ui.campaignProgress, state.campaign, state.mode);
+  renderRelicStrip(ui.relicStrip, ownedRelics());
+  const keeper = state.keeper;
+  ui.keeperName.textContent = keeper ? keeper.name : "The Keeper";
+  ui.keeperTitle.textContent = keeper ? keeper.title : "of the Four Currents";
+  const enraged = isEnraged(state.keeperLife, state.keeperMaxLife);
+  ui.keeperFighter.classList.toggle("enraged", enraged);
+  ui.keeperFighter.style.setProperty("--keeper-color",
+    keeper ? ELEMENTS[keeper.element].color : "#c9a24d");
   renderLifeBar(ui.keeperLifeFill, ui.keeperLifeText, state.keeperLife, state.keeperMaxLife);
   renderLifeBar(ui.playerLifeFill, ui.playerLifeText, state.playerLife, state.playerMaxLife);
-  ui.taunt.textContent = `“${keeperTaunt(state.intent, state.keeperLife, state.keeperMaxLife)}”`;
+  renderStatusChips(ui.keeperStatus, statusChipsFor(state.statuses, "keeper"));
+  renderStatusChips(ui.playerStatus, statusChipsFor(state.statuses, "player"));
+  ui.taunt.textContent = `“${keeperTaunt(state.intent, state.keeperLife, state.keeperMaxLife, keeper)}”`;
   ui.keeperHand.innerHTML = "";
-  for (let i = 0; i < 5; i++) ui.keeperHand.append(cardBack());
+  for (let i = 0; i < 4; i++) ui.keeperHand.append(cardBack(keeper ? keeper.name.split(" ").pop() : "Keeper"));
   ui.intentSlot.innerHTML = "";
   ui.intentSlot.append(intentFace(state.intent));
   ui.intentBlurb.textContent = intentBlurb(state.intent);
+  const keeperElement = keeper ? keeper.element : "ember";
   ui.cycleLine.innerHTML = ELEMENT_ORDER.map((id) =>
     `<span class="${id === state.intent.element ? "now" : ""}" style="color:${ELEMENTS[id].color}">${ELEMENTS[id].name}</span>`,
-  ).join(" → ") + ` · next: ${ELEMENTS[nextElement(state.round)].name}`;
+  ).join(" → ") + ` · next: ${ELEMENTS[nextElement(state.round, keeperElement)].name}`;
   ui.deckCount.textContent = state.deck.length;
   ui.discardCount.textContent = state.discard.length;
   ui.roundCount.textContent = state.round;
   ui.shield.textContent = state.shield;
   ui.score.textContent = state.score;
-  renderEnergy(ui.energy, state.energy, state.maxEnergy);
+  renderEnergy(ui.energy, state.energy, Math.max(state.maxEnergy, state.energy));
   ui.versus.innerHTML = previewText();
+  renderComboBanner();
 
   ui.playedRow.innerHTML = "";
   for (const card of state.played) {
-    const node = cardFace(card, { advantage: card.kind === "strike" ? advantageOf(card.element, state.intent.element) : 0 });
-    node.title = card.effect ? "Committed — its effect already happened" : "Click to take this card back";
+    const node = cardFace(card, { advantage: advantageBadgeValue(card) });
+    node.title = (card.effect || card.status) ? "Committed — its effect already happened" : "Click to take this card back";
     node.addEventListener("click", () => unplayCard(card.uid));
     ui.playedRow.append(node);
   }
   ui.hand.innerHTML = "";
   state.hand.forEach((card, i) => {
-    const node = cardFace(card, { advantage: card.kind === "strike" ? advantageOf(card.element, state.intent.element) : 0 });
+    const node = cardFace(card, { advantage: advantageBadgeValue(card) });
     if (card.cost > state.energy) node.classList.add("unaffordable");
     node.append(el("span", "key-hint", String(i + 1)));
     node.addEventListener("click", () => playCard(card.uid));
@@ -341,64 +651,43 @@ function renderAll() {
   });
 }
 
-function startDuel(difficulty, seed) {
-  state = newDuel(difficulty, seed);
+function startGame(mode, difficulty, seed) {
+  const campaign = mode === "campaign" ? newCampaignState(seed) : null;
+  state = makeDuelState({
+    mode, difficulty, seed, campaign,
+    playerLife: PLAYER_LIFE, carry: freshCarry(),
+  });
   ui.title.classList.add("hidden");
   ui.end.classList.add("hidden");
+  ui.draft.classList.add("hidden");
   startRound();
 }
 
-// Deterministic scenes for screenshots: the same states real play reaches,
-// arranged so each shot shows one face of the game at its clearest.
-function shotScene(name) {
-  startDuel("standard", 7);
-  if (name === "title") {
-    ui.title.classList.remove("hidden");
-    return;
-  }
-  // A mid-duel table: round 7, wounds on both sides, and a four-card combo
-  // already played — a Grove Harmony pair plus Storm and Ember strikes for
-  // Full Current — against the Keeper's face-up Tide attack.
-  state.round = 7;
-  state.keeperLife = 21;
-  state.playerLife = 24;
-  state.score = 340;
-  state.damageDealt = 15;
-  state.intent = { kind: "attack", element: "tide", power: 8, name: "Crushing Wave", surgeBonus: 0 };
-  const pick = (id) => state.deck.find((c) => c.id === id) || state.hand.find((c) => c.id === id);
-  state.played = [pick("thorn-volley"), pick("briar-fist"), pick("static-sprite"), pick("cinder-imp")].filter(Boolean);
-  state.shield = 4;
-  state.energy = 1;
-  state.maxEnergy = 6;
-  const wanted = ["magma-maw", "sky-harpoon", "seed-drift", "still-water", "ash-lance"];
-  state.hand = wanted.map(pick).filter(Boolean);
-  if (name === "victory" || name === "defeat") {
-    const won = name === "victory";
-    state.round = won ? 9 : 11;
-    state.keeperLife = won ? 0 : 14;
-    state.playerLife = won ? 18 : 0;
-    state.damageDealt = 36;
-    state.bestStrike = 13;
-    state.score = won ? 820 : 410;
-    renderAll();
-    endDuel(won);
-    return;
-  }
-  renderAll();
+function restartGame() {
+  const seed = urlSeed !== null ? urlSeed : Date.now() % 1000000;
+  startGame(state.mode, state.difficulty, seed);
 }
 
 function bindControls() {
-  let difficulty = "standard";
   for (const button of document.querySelectorAll(".difficulty")) {
     button.addEventListener("click", () => {
-      difficulty = button.dataset.difficulty;
+      selectedDifficulty = button.dataset.difficulty;
       document.querySelectorAll(".difficulty").forEach((b) => b.classList.toggle("selected", b === button));
       sfx.select();
     });
   }
-  $("start-button").addEventListener("click", () => startDuel(difficulty, Date.now() % 100000));
-  $("again-button").addEventListener("click", () => startDuel(state.difficulty, Date.now() % 100000));
-  $("restart-button").addEventListener("click", () => startDuel(state.difficulty, Date.now() % 100000));
+  for (const button of document.querySelectorAll(".mode")) {
+    button.addEventListener("click", () => {
+      selectedMode = button.dataset.mode;
+      document.querySelectorAll(".mode").forEach((b) => b.classList.toggle("selected", b === button));
+      $("start-button").textContent = selectedMode === "campaign" ? "Begin the campaign ⚔" : "Begin the duel ⚔";
+      sfx.select();
+    });
+  }
+  const startSeed = () => (urlSeed !== null ? urlSeed : Date.now() % 1000000);
+  $("start-button").addEventListener("click", () => startGame(selectedMode, selectedDifficulty, startSeed()));
+  $("again-button").addEventListener("click", restartGame);
+  $("restart-button").addEventListener("click", restartGame);
   ui.endTurn.addEventListener("click", resolveTurn);
   $("help-button").addEventListener("click", () => ui.help.classList.remove("hidden"));
   $("help-close").addEventListener("click", () => ui.help.classList.add("hidden"));
@@ -406,33 +695,40 @@ function bindControls() {
     event.currentTarget.textContent = toggleMute() ? "♪ Sound off" : "♪ Sound on";
   });
   document.addEventListener("keydown", (event) => {
-    if (event.key >= "1" && event.key <= "7") {
+    const draftOpen = !ui.draft.classList.contains("hidden");
+    if (draftOpen && event.key >= "1" && event.key <= "3") {
+      chooseDraft(Number(event.key) - 1);
+    } else if (event.key >= "1" && event.key <= "7") {
       const card = state.hand[Number(event.key) - 1];
       if (card && state.phase === "play") playCard(card.uid);
     } else if (event.key === "Enter" || event.key === " ") {
-      if (!ui.title.classList.contains("hidden")) startDuel(difficulty, Date.now() % 100000);
-      else if (state.phase === "play") { event.preventDefault(); resolveTurn(); }
+      if (!ui.title.classList.contains("hidden")) startGame(selectedMode, selectedDifficulty, startSeed());
+      else if (state.phase === "play" && !draftOpen) { event.preventDefault(); resolveTurn(); }
     } else if (event.key.toLowerCase() === "h") {
       ui.help.classList.toggle("hidden");
     } else if (event.key.toLowerCase() === "m") {
       $("mute-button").click();
-    } else if (event.key.toLowerCase() === "r" && state.phase === "over") {
-      startDuel(state.difficulty, Date.now() % 100000);
+    } else if (event.key.toLowerCase() === "r" && state.phase === "over" && !draftOpen) {
+      restartGame();
     }
   });
 }
 
 startBackdrop($("backdrop"));
 bindControls();
-const params = new URLSearchParams(location.search);
-const shot = params.get("shot");
-if (shot) shotScene(shot);
-else {
-  state = newDuel("standard", Number(params.get("seed")) || 7);
+// A living table behind the title: campaign stage 1, seeded for replays.
+{
+  const seed = urlSeed !== null ? urlSeed : 7;
+  state = makeDuelState({
+    mode: "campaign", difficulty: "standard", seed,
+    campaign: newCampaignState(seed), playerLife: PLAYER_LIFE, carry: freshCarry(),
+  });
   state.intent = chooseIntent({
     round: 1, keeperLife: state.keeperLife, keeperMaxLife: state.keeperMaxLife,
-    lastStrike: 0, surgeBonus: 0, difficulty: "standard",
+    lastStrike: 0, surgeBonus: 0, difficulty: "standard", keeper: state.keeper,
   }, state.rng);
+  state.energy = 3;
+  state.maxEnergy = 3;
   drawCards(HAND_TARGET);
   renderAll();
 }

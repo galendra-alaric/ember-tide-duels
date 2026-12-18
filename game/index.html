@@ -10,6 +10,12 @@
 <canvas id="backdrop" aria-hidden="true"></canvas>
 
 <main id="table" aria-label="Ember and Tide duelling table">
+  <!-- Campaign progress + relics -->
+  <section id="campaign-strip" aria-label="Campaign progress">
+    <div id="campaign-progress"></div>
+    <div id="relic-strip" aria-label="Relics you own"></div>
+  </section>
+
   <!-- Keeper side -->
   <section id="keeper-side">
     <div class="fighter" id="keeper-fighter">
@@ -23,8 +29,9 @@
         </svg>
       </div>
       <div class="fighter-info">
-        <h2>The Keeper <span class="fighter-sub">of the Four Currents</span></h2>
+        <h2><span id="keeper-name">The Keeper</span> <span class="fighter-sub" id="keeper-title">of the Four Currents</span></h2>
         <div class="life-bar"><div id="keeper-life-fill" class="life-fill keeper"></div><span id="keeper-life-text" class="life-text">36 / 36</span></div>
+        <div id="keeper-status" class="status-row" aria-label="Status on the Keeper"></div>
         <p id="keeper-taunt" class="taunt">Read the current, duellist — if you can.</p>
       </div>
       <div id="keeper-hand" class="keeper-hand" aria-label="The Keeper's hand"></div>
@@ -46,6 +53,7 @@
 
   <!-- Battlefield -->
   <section id="battlefield">
+    <div id="combo-banner" aria-live="polite"></div>
     <div id="played-row" aria-label="Cards you have played this turn"></div>
     <div id="versus" aria-live="polite">
       <span id="versus-text">Choose cards, then strike.</span>
@@ -67,6 +75,7 @@
       <div class="fighter-info">
         <h2>You <span class="fighter-sub">the duellist</span></h2>
         <div class="life-bar"><div id="player-life-fill" class="life-fill player"></div><span id="player-life-text" class="life-text">32 / 32</span></div>
+        <div id="player-status" class="status-row" aria-label="Status on you"></div>
         <p class="shield-line">Shield <strong id="player-shield">0</strong> · Score <strong id="score">0</strong></p>
       </div>
     </div>
@@ -94,26 +103,51 @@
 <!-- Title screen -->
 <section id="title-screen" class="overlay">
   <div class="title-card">
-    <p class="title-kicker">A duelling card game</p>
+    <p class="title-kicker">A campaign card game · 40 cards · 11 relics</p>
     <h1>Ember <span class="amp">&amp;</span> Tide</h1>
     <p class="title-sub">Duel of the Four Currents</p>
+    <div class="title-keepers" aria-label="The four Keepers of the campaign">
+      <span class="title-keeper element-ember"><strong>▲ Vesskar</strong><small>Keeper of Embers · 26 life</small></span>
+      <span class="title-arrow">→</span>
+      <span class="title-keeper element-grove"><strong>❦ Mother Bramble</strong><small>Keeper of the Grove · 32 life</small></span>
+      <span class="title-arrow">→</span>
+      <span class="title-keeper element-storm"><strong>⚡ Kaelith</strong><small>Keeper of Storms · 38 life</small></span>
+      <span class="title-arrow">→</span>
+      <span class="title-keeper element-tide"><strong>● The Drowned Queen</strong><small>Keeper of Tides · 46 life</small></span>
+    </div>
+    <p class="title-how">Beat all <strong>four Keepers</strong> in a row. After each victory,
+      <strong>draft 1 of 3</strong> rewards — a rare or epic card for your deck, or a relic.
+      Every Keeper's intent is face up: counter its element, pair strikes for Harmony,
+      spread three currents for Full Current, and stack <strong>Burn · Root · Static · Soak</strong>.
+      Below half life, each Keeper turns <strong>Enraged</strong>.</p>
     <div class="title-currents" aria-hidden="true">
       <span class="current-chip ember">▲ Ember burns Grove</span>
       <span class="current-chip grove">❦ Grove roots Storm</span>
       <span class="current-chip storm">⚡ Storm strikes Tide</span>
       <span class="current-chip tide">● Tide douses Ember</span>
     </div>
-    <p class="title-how">The Keeper's intent is always face up. Read it, counter its
-      element for +2 power, pair matching elements for Harmony — or strike with
-      three different currents for Full Current — and hit harder than it hits
-      you. First to empty the other's life wins the duel.</p>
-    <div class="difficulty-row" role="group" aria-label="Difficulty">
-      <button type="button" class="difficulty" data-difficulty="calm">Calm<small>Keeper 30 life</small></button>
-      <button type="button" class="difficulty selected" data-difficulty="standard">Standard<small>Keeper 36 life</small></button>
-      <button type="button" class="difficulty" data-difficulty="tempest">Tempest<small>Keeper 44 life</small></button>
+    <div class="mode-row" role="group" aria-label="Game mode">
+      <button type="button" class="mode selected" data-mode="campaign">⚔ Campaign<small>4 Keepers · draft + relics</small></button>
+      <button type="button" class="mode" data-mode="duel">Single duel<small>one Keeper, classic rules</small></button>
     </div>
-    <button id="start-button" type="button">Begin the duel ⚔</button>
+    <div class="difficulty-row" role="group" aria-label="Difficulty">
+      <button type="button" class="difficulty" data-difficulty="calm">Calm<small>gentler Keepers</small></button>
+      <button type="button" class="difficulty selected" data-difficulty="standard">Standard<small>the intended fight</small></button>
+      <button type="button" class="difficulty" data-difficulty="tempest">Tempest<small>no mercy</small></button>
+    </div>
+    <button id="start-button" type="button">Begin the campaign ⚔</button>
     <p class="title-keys">Mouse or keys 1–7 to play cards · Enter to strike · H for help · M to mute</p>
+  </div>
+</section>
+
+<!-- Draft screen: one of three rewards after a Keeper falls -->
+<section id="draft-screen" class="overlay hidden">
+  <div class="title-card draft-card">
+    <p id="draft-kicker" class="title-kicker">Victory — Keeper defeated</p>
+    <h1 id="draft-title">Choose your reward</h1>
+    <p id="draft-text" class="title-how"></p>
+    <div id="draft-choices" aria-label="Draft choices"></div>
+    <p class="title-keys">Click a reward, or press 1 · 2 · 3</p>
   </div>
 </section>
 
@@ -122,13 +156,13 @@
   <div class="title-card help-card">
     <h2>How to play</h2>
     <ul>
-      <li><strong>Read the intent.</strong> The Keeper shows its next move face up: attack, guard, mend or surge. Its element cycles Ember → Grove → Storm → Tide.</li>
+      <li><strong>Campaign.</strong> Duel four Keepers in order — Ember, Grove, Storm, Tide. Your life, deck and relics carry over; you mend 12 after each victory and draft 1 of 3 rewards: a rare/epic card or a relic. Fall, and the campaign ends.</li>
+      <li><strong>Read the intent.</strong> The Keeper shows its next move face up: attack, guard, mend or surge. Its element cycles from its own current. Below half life it turns Enraged (Second Current): +2 power, more surges.</li>
       <li><strong>Counter the element.</strong> A strike whose element beats the intent's gains +2 power; one the intent beats loses 1.</li>
       <li><strong>Spend energy.</strong> You gain energy each round (3, growing to 6). Cards cost 0–3. Unspent cards stay in hand; you draw back up to five.</li>
-      <li><strong>Harmony.</strong> Every pair of played strike cards sharing an element adds +2 strike and +2 shield.</li>
-      <li><strong>Full Current.</strong> Strike cards from at least three different elements in one turn resonate: +3 strike and +2 shield. Harmony doubles down; Full Current spreads wide — a good hand threatens both.</li>
+      <li><strong>Harmony &amp; Full Current.</strong> Every pair of played strikes sharing an element adds +2 strike and +2 shield. Strikes from three different elements resonate: +3 strike and +2 shield. Double down, or spread wide.</li>
+      <li><strong>Status keywords.</strong> Burn damages the Keeper each round start. Root weakens its intent by 2 per stack. Static adds to a countering strike, then discharges. Soak grants shield and mending at round start. Chips on the table track every stack.</li>
       <li><strong>Resolve.</strong> Against an attack, the higher strike wounds the loser by the difference. Against a guard, strike past its shield. Tricks (draw, mend, weaken, surge) act at once.</li>
-      <li><strong>Win</strong> by emptying the Keeper's life before it empties yours.</li>
     </ul>
     <button id="help-close" type="button">Back to the duel</button>
   </div>
@@ -141,9 +175,10 @@
     <h1 id="end-title">Victory</h1>
     <p id="end-stars" aria-hidden="true">★★★</p>
     <p id="end-text"></p>
+    <div id="end-relics"></div>
     <dl id="end-stats"></dl>
-    <button id="again-button" type="button">Duel again ↺</button>
-    <p class="title-keys">Press R to duel again</p>
+    <button id="again-button" type="button">Play again ↺</button>
+    <p class="title-keys">Press R to play again</p>
   </div>
 </section>
 
