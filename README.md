@@ -32,7 +32,14 @@ Keeper. Fall, and the campaign ends where you fell.
   terrain plus a horned, winged, finned or antlered creature; shields for
   guards, portals for tricks), and each Keeper wears a distinct crown —
   ember horns, grove antlers, a storm crest, a tide diadem
-- Live strike preview with combo banner, keyboard (1–7, Enter, H, M, R)
+- **Momentum & Current Gambit** — clean hits (wound the Keeper, take no
+  damage) build Momentum; spend 3 (key G) to double Harmony / Full Current /
+  Static combo power for one round, at the price of +3 power on the Keeper's
+  next intent. Taking damage loses 2 Momentum
+- **Adaptive Ward** — each Keeper learns: the element you strike with most
+  becomes Warded (−2 power on those strikes), so rotating currents beats
+  spamming one element. Both systems show live on the table banner
+- Live strike preview with combo banner, keyboard (1–7, Enter, G, H, M, R)
   and mouse play, generated WebAudio sound, no network requests
 
 ## Play

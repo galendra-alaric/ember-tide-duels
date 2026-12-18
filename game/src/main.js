@@ -42,7 +42,7 @@ const ui = {
   comboBanner: $("combo-banner"),
   playedRow: $("played-row"), versus: $("versus-text"), battlefield: $("battlefield"),
   hand: $("hand"), energy: $("energy"), shield: $("player-shield"), score: $("score"),
-  endTurn: $("end-turn"), floaters: $("floaters"), status: $("status"),
+  endTurn: $("end-turn"), gambit: $("gambit-button"), momentum: $("momentum"), floaters: $("floaters"), status: $("status"),
   title: $("title-screen"), help: $("help-screen"), end: $("end-screen"),
   draft: $("draft-screen"), draftKicker: $("draft-kicker"), draftTitle: $("draft-title"),
   draftText: $("draft-text"), draftChoices: $("draft-choices"),
@@ -79,7 +79,7 @@ function makeDuelState({ mode, difficulty, seed, campaign, playerLife, carry }) 
     discard: [], hand: [], played: [],
     energy: 3, maxEnergy: 3, intent: null, surgeBonus: 0, weakened: 0,
     statuses: emptyStatusState(),
-    bonusEnergyNext: 0, harmonyEnergyGranted: 0,
+    bonusEnergyNext: 0, harmonyEnergyGranted: 0, momentum: carry.momentum || 0, gambitActive: false, gambitDebt: 0, elementUse: { ember: 0, grove: 0, storm: 0, tide: 0 }, wardedElement: null, gambits: carry.gambits || 0,
     bannerText: keeper ? `“${keeper.intro}”` : "",
     draftChoices: [],
     lastStrike: 0,
@@ -90,14 +90,14 @@ function makeDuelState({ mode, difficulty, seed, campaign, playerLife, carry }) 
 }
 
 function freshCarry() {
-  return { score: 0, damageDealt: 0, bestStrike: 0, harmonies: 0, fullCurrents: 0 };
+  return { score: 0, damageDealt: 0, bestStrike: 0, harmonies: 0, fullCurrents: 0, momentum: 0, gambits: 0 };
 }
 
 function carryFromState() {
   return {
     score: state.score, damageDealt: state.damageDealt,
     bestStrike: state.bestStrike, harmonies: state.harmonies,
-    fullCurrents: state.fullCurrents,
+    fullCurrents: state.fullCurrents, momentum: state.momentum, gambits: state.gambits,
   };
 }
 
@@ -158,6 +158,8 @@ function startRound() {
     difficulty: state.difficulty, keeper: state.keeper,
   }, state.rng);
   state.surgeBonus = 0;
+  if (state.gambitDebt > 0) { state.intent.power += state.gambitDebt; state.gambitDebt = 0; }
+  state.gambitActive = false;
   state.phase = "play";
   ui.endTurn.disabled = false;
   sfx.deal();
@@ -189,6 +191,7 @@ function strikePreview() {
       counteringStrikes += 1;
       power += relicCounterBonus(owned);
     }
+    if (state.wardedElement === card.element) power -= 2;
     total += Math.max(0, power);
     if (card.effect === "pierce" && state.intent.kind === "guard") total += 3;
   }
@@ -196,21 +199,22 @@ function strikePreview() {
   for (const element of ELEMENT_ORDER) {
     harmonyPairs += Math.floor(strikes.filter((c) => c.element === element).length / 2);
   }
-  total += harmonyPairs * 2;
+  const comboScale = state.gambitActive ? 2 : 1;
+  total += harmonyPairs * 2 * comboScale;
   const currentsPlayed = new Set(strikes.map((c) => c.element)).size;
   const fullCurrent = currentsPlayed >= 3;
   const fullCurrentValue = 3 + relicFullCurrentBonus(owned);
-  if (fullCurrent) total += fullCurrentValue;
+  if (fullCurrent) total += fullCurrentValue * comboScale;
   const staticBonus = staticCounterBonus(state.statuses.player.static, counteringStrikes);
-  total += staticBonus;
-  return { total, harmonyPairs, fullCurrent, fullCurrentValue, currentsPlayed, counteringStrikes, staticBonus };
+  total += staticBonus * comboScale;
+  return { total, comboScale, harmonyPairs, fullCurrent, fullCurrentValue, currentsPlayed, counteringStrikes, staticBonus };
 }
 
-function comboText({ harmonyPairs, fullCurrent, fullCurrentValue, staticBonus }) {
+function comboText({ harmonyPairs, fullCurrent, fullCurrentValue, staticBonus, comboScale }) {
   const parts = [];
-  if (harmonyPairs) parts.push(`Harmony +${harmonyPairs * 2}`);
-  if (fullCurrent) parts.push(`Full Current +${fullCurrentValue}`);
-  if (staticBonus) parts.push(`Static +${staticBonus}`);
+  if (harmonyPairs) parts.push(`Harmony +${harmonyPairs * 2 * comboScale}`);
+  if (fullCurrent) parts.push(`Full Current +${fullCurrentValue * comboScale}`);
+  if (staticBonus) parts.push(`Static +${staticBonus * comboScale}`);
   return parts.length ? ` · ${parts.join(" · ")}` : "";
 }
 
@@ -410,6 +414,15 @@ function resolveTurn() {
       announce("The Second Wind Banner flares — you survive at 1 life!");
       sfx.win();
     }
+    if (keeperDamage > 0 && playerDamage === 0) {
+      state.momentum = Math.min(5, state.momentum + 1);
+      floater(ui.floaters, `Momentum ${state.momentum}/5`, "info", 70, 52);
+    } else if (playerDamage > 0) {
+      state.momentum = Math.max(0, state.momentum - 2);
+    }
+    for (const card of state.played) if (card.kind === "strike") state.elementUse[card.element] += 1;
+    const favourite = ELEMENT_ORDER.reduce((a, b) => state.elementUse[b] > state.elementUse[a] ? b : a);
+    state.wardedElement = state.elementUse[favourite] >= 3 ? favourite : null;
     decayStatusesAfterRound(state.statuses);
     state.discard.push(...state.played);
     state.played = [];
@@ -422,6 +435,19 @@ function resolveTurn() {
       startRound();
     }, 850);
   }, 480);
+}
+
+function activateGambit() {
+  if (state.phase !== "play" || state.gambitActive) return;
+  if (state.momentum < 3) { sfx.denied(); announce(`Current Gambit needs 3 Momentum; you have ${state.momentum}. Land clean hits to build it.`); return; }
+  state.momentum -= 3;
+  state.gambitActive = true;
+  state.gambitDebt = 3;
+  state.gambits += 1;
+  floater(ui.floaters, "≋ CURRENT GAMBIT — combos doubled!", "info", 50, 46);
+  announce("Current Gambit! Combo bonuses double this round; the Keeper's next intent gains +3 power.");
+  sfx.win();
+  renderAll();
 }
 
 function shake() {
@@ -567,7 +593,7 @@ function showEndScreen(won) {
     [state.mode === "campaign" ? "Keepers beaten" : "Rounds",
       state.mode === "campaign" ? `${campaign.wins} / 4` : state.round],
     ["Damage dealt", state.damageDealt], ["Best strike", state.bestStrike],
-    ["Harmonies", state.harmonies], ["Full Currents", state.fullCurrents],
+    ["Harmonies", state.harmonies], ["Full Currents", state.fullCurrents], ["Current Gambits", state.gambits],
   ].map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join("");
   $("again-button").textContent = state.mode === "campaign" ? "New campaign ↺" : "Duel again ↺";
   ui.end.classList.remove("hidden");
@@ -588,6 +614,8 @@ function renderComboBanner() {
   if (preview.harmonyPairs) chips.push(`<span class="combo-chip harmony-chip">✦ HARMONY ×${preview.harmonyPairs} · +${preview.harmonyPairs * 2} strike · +${preview.harmonyPairs * 2} shield</span>`);
   if (preview.fullCurrent) chips.push(`<span class="combo-chip full-chip">≋ FULL CURRENT · +${preview.fullCurrentValue} strike · +2 shield</span>`);
   if (preview.staticBonus) chips.push(`<span class="combo-chip static-chip">⚡ STATIC +${preview.staticBonus}</span>`);
+  if (state.gambitActive) chips.push('<span class="combo-chip gambit-chip">≋ CURRENT GAMBIT · combo power ×2 · next intent +3</span>');
+  if (state.wardedElement) chips.push(`<span class="combo-chip ward-chip">⛨ ADAPTIVE WARD · ${ELEMENTS[state.wardedElement].name} strikes −2</span>`);
   if (preview.counteringStrikes) chips.push(`<span class="combo-chip counter-chip">▲ COUNTER ×${preview.counteringStrikes}</span>`);
   if (chips.length) {
     ui.comboBanner.innerHTML = chips.join("");
@@ -596,7 +624,7 @@ function renderComboBanner() {
     ui.comboBanner.innerHTML = `<span class="banner-intro">${state.bannerText}</span>`;
     ui.comboBanner.classList.remove("active");
   } else {
-    ui.comboBanner.innerHTML = '<span class="banner-hint">Harmony pairs double down · three currents make Full Current · Burn / Root / Static / Soak stack</span>';
+    ui.comboBanner.innerHTML = '<span class="banner-hint">Clean hits build Momentum for a Current Gambit (G) · Keepers ward your favourite element — rotate currents</span>';
     ui.comboBanner.classList.remove("active");
   }
 }
@@ -631,6 +659,9 @@ function renderAll() {
   ui.roundCount.textContent = state.round;
   ui.shield.textContent = state.shield;
   ui.score.textContent = state.score;
+  ui.momentum.textContent = "◆".repeat(state.momentum) + "◇".repeat(Math.max(0, 3 - state.momentum)) + (state.momentum > 3 ? "" : "");
+  ui.gambit.disabled = state.phase !== "play" || state.momentum < 3 || state.gambitActive;
+  ui.gambit.innerHTML = state.gambitActive ? "≋ Gambit active — combos doubled" : `≋ Current Gambit <small>G · ${state.momentum}/3 Momentum</small>`;
   renderEnergy(ui.energy, state.energy, Math.max(state.maxEnergy, state.energy));
   ui.versus.innerHTML = previewText();
   renderComboBanner();
@@ -690,6 +721,7 @@ function bindControls() {
   $("again-button").addEventListener("click", restartGame);
   $("restart-button").addEventListener("click", restartGame);
   ui.endTurn.addEventListener("click", resolveTurn);
+  ui.gambit.addEventListener("click", activateGambit);
   $("help-button").addEventListener("click", () => ui.help.classList.remove("hidden"));
   $("help-close").addEventListener("click", () => ui.help.classList.add("hidden"));
   $("mute-button").addEventListener("click", (event) => {
@@ -705,6 +737,8 @@ function bindControls() {
     } else if (event.key === "Enter" || event.key === " ") {
       if (!ui.title.classList.contains("hidden")) startGame(selectedMode, selectedDifficulty, startSeed());
       else if (state.phase === "play" && !draftOpen) { event.preventDefault(); resolveTurn(); }
+    } else if (event.key.toLowerCase() === "g") {
+      activateGambit();
     } else if (event.key.toLowerCase() === "h") {
       ui.help.classList.toggle("hidden");
     } else if (event.key.toLowerCase() === "m") {

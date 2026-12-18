@@ -82,17 +82,18 @@
         <h2>You <span class="fighter-sub">the duellist</span></h2>
         <div class="life-bar"><div id="player-life-fill" class="life-fill player"></div><span id="player-life-text" class="life-text">32 / 32</span></div>
         <div id="player-status" class="status-row" aria-label="Status on you"></div>
-        <p class="shield-line">Shield <strong id="player-shield">0</strong> · Score <strong id="score">0</strong></p>
+        <p class="shield-line">Shield <strong id="player-shield">0</strong> · Momentum <strong id="momentum">◇◇◇</strong> · Score <strong id="score">0</strong></p>
       </div>
     </div>
 
     <div id="hand-zone">
       <div id="hand" aria-label="Your hand. Click a card or press its number key."></div>
-      <p id="hand-hint">Click cards (or keys 1–7) to play them. Pairs grant Harmony; three currents grant Full Current.</p>
+      <p id="hand-hint">Click cards (or keys 1–7) to play them. Pairs grant Harmony; three currents grant Full Current. Clean hits build Momentum — spend 3 on a Current Gambit, but the Keeper adapts to your favourite element.</p>
     </div>
 
     <div id="controls">
       <div id="energy" aria-label="Energy"></div>
+      <button id="gambit-button" type="button" disabled>≋ Current Gambit <small>G · needs 3 Momentum</small></button>
       <button id="end-turn" type="button">⚔ Strike! <small>Enter</small></button>
       <div class="control-row">
         <button id="help-button" type="button">? How to play</button>
@@ -125,7 +126,7 @@
       <strong>draft 1 of 3</strong> rewards — a rare or epic card for your deck, or a relic.
       Every Keeper's intent is face up: counter its element, pair strikes for Harmony,
       spread three currents for Full Current, and stack <strong>Burn · Root · Static · Soak</strong>.
-      Below half life, each Keeper turns <strong>Enraged</strong>.</p>
+      Below half life, each Keeper turns <strong>Enraged</strong>. Clean hits build <strong>Momentum</strong>: spend 3 on a risky <strong>Current Gambit</strong> that doubles combo power — while each Keeper <strong>adapts</strong>, warding the element you use most.</p>
     <div class="title-currents" aria-hidden="true">
       <span class="current-chip ember">▲ Ember burns Grove</span>
       <span class="current-chip grove">❦ Grove roots Storm</span>
@@ -168,6 +169,8 @@
       <li><strong>Spend energy.</strong> You gain energy each round (3, growing to 6). Cards cost 0–3. Unspent cards stay in hand; you draw back up to five.</li>
       <li><strong>Harmony &amp; Full Current.</strong> Every pair of played strikes sharing an element adds +2 strike and +2 shield. Strikes from three different elements resonate: +3 strike and +2 shield. Double down, or spread wide.</li>
       <li><strong>Status keywords.</strong> Burn damages the Keeper each round start. Root weakens its intent by 2 per stack. Static adds to a countering strike, then discharges. Soak grants shield and mending at round start. Chips on the table track every stack.</li>
+      <li><strong>Momentum &amp; Current Gambit.</strong> A clean hit (you wound the Keeper and take no damage) grants 1 Momentum, up to 5; taking damage loses 2. At 3+, press G or the Gambit button before striking: Harmony, Full Current and Static bonuses double this round, but the Keeper's next intent gains +3 power. A comeback tool with a price.</li>
+      <li><strong>Adaptive Ward.</strong> Keepers learn: the element you strike with most this duel becomes Warded — strikes of that element lose 2 power. Rotate currents to stay unpredictable.</li>
       <li><strong>Resolve.</strong> Against an attack, the higher strike wounds the loser by the difference. Against a guard, strike past its shield. Tricks (draw, mend, weaken, surge) act at once.</li>
     </ul>
     <button id="help-close" type="button">Back to the duel</button>

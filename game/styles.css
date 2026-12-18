@@ -599,3 +599,11 @@ button { font-family: inherit; cursor: pointer; }
 #hand .card { height: 186px; }
 #hand .card-art { height: 42px; }
 #hand .card-name { min-height: 24px; }
+
+/* v4: Momentum, Current Gambit, Adaptive Ward */
+#gambit-button { width: 100%; margin-bottom: 8px; padding: 10px; border-radius: 12px; border: 1px solid #7fd4c1; background: linear-gradient(135deg, #123c3a, #1d5c52); color: #d9fff4; font-weight: 700; cursor: pointer; }
+#gambit-button:disabled { opacity: .45; cursor: not-allowed; }
+.gambit-chip { background: #123c3a; color: #a7f3e2; border: 1px solid #7fd4c1; }
+.ward-chip { background: #3a2430; color: #ffc4d6; border: 1px solid #c97b9a; }
+#gambit-button { font-size: 13px; line-height: 1.35; white-space: normal; }
+#gambit-button small { display: block; font-size: 11px; font-weight: 400; opacity: .85; }
