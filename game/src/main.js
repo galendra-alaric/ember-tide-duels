@@ -1,7 +1,9 @@
-// Ember & Tide — game flow: the four-Keeper campaign with drafts and
-// relics, single duels, playing cards, status keywords ticking at round
-// start, resolving the strike against the Keeper's face-up intent, and
-// keyboard + mouse input. No network requests; ?seed= replays a run.
+// Ember & Tide — game flow: three modes (the four-Keeper campaign,
+// Endless Tides waves, and single duels) sharing one-of-four drafts of
+// cards, relics and Forge upgrades, playing cards, status keywords
+// ticking at round start, resolving the strike against the Keeper's
+// face-up intent, and keyboard + mouse input. No network requests;
+// ?seed= replays a run.
 
 import { ELEMENTS, ELEMENT_ORDER, advantageOf, buildDeck, countersIntent, makeRng, shuffle } from "./cards.js";
 import { DIFFICULTIES, chooseIntent, intentBlurb, keeperTaunt, nextElement } from "./keeper-ai.js";
@@ -23,6 +25,8 @@ import {
   renderEnergy, renderLifeBar, renderRelicStrip, renderStatusChips, startBackdrop,
 } from "./render.js";
 import { sfx, toggleMute } from "./audio.js";
+import { ENDLESS_HEAL, endlessKeeperForWave, endlessProgressLabel, endlessWaveBonus } from "./endless.js";
+import { applyForgedUpgrades, forgedCardCount, forgedPreviewCard } from "./forge.js";
 
 const PLAYER_LIFE = 34;
 const HAND_TARGET = 5;
@@ -42,7 +46,8 @@ const ui = {
   comboBanner: $("combo-banner"),
   playedRow: $("played-row"), versus: $("versus-text"), battlefield: $("battlefield"),
   hand: $("hand"), energy: $("energy"), shield: $("player-shield"), score: $("score"),
-  endTurn: $("end-turn"), gambit: $("gambit-button"), momentum: $("momentum"), floaters: $("floaters"), status: $("status"),
+  endTurn: $("end-turn"), gambit: $("gambit-button"), momentum: $("momentum"),
+  floaters: $("floaters"), status: $("status"),
   title: $("title-screen"), help: $("help-screen"), end: $("end-screen"),
   draft: $("draft-screen"), draftKicker: $("draft-kicker"), draftTitle: $("draft-title"),
   draftText: $("draft-text"), draftChoices: $("draft-choices"),
@@ -65,8 +70,10 @@ function ownedRelics() {
 // One duel's state. In campaign mode the campaign object (stage, relics,
 // drafted cards) and the player's life/score carry between Keepers.
 function makeDuelState({ mode, difficulty, seed, campaign, playerLife, carry }) {
-  const rng = makeRng(seed + (campaign ? campaign.stage * 7919 : 0));
-  const keeper = mode === "campaign" ? keeperForStage(campaign.stage) : null;
+  const rng = makeRng(seed + (campaign ? (mode === "endless" ? campaign.wave : campaign.stage) * 7919 : 0));
+  const keeper = mode === "campaign" ? keeperForStage(campaign.stage)
+    : mode === "endless" ? endlessKeeperForWave(campaign.wave)
+    : null;
   const keeperMaxLife = keeper
     ? Math.round(keeper.life * DIFFICULTIES[difficulty].lifeScale)
     : DIFFICULTIES[difficulty].keeperLife;
@@ -75,11 +82,17 @@ function makeDuelState({ mode, difficulty, seed, campaign, playerLife, carry }) 
     round: 1, phase: "title",
     playerLife, playerMaxLife: PLAYER_LIFE, shield: 0,
     keeperLife: keeperMaxLife, keeperMaxLife,
-    deck: buildDeck(rng, campaign ? campaign.draftedCards : []),
+    deck: applyForgedUpgrades(
+      buildDeck(rng, campaign ? campaign.draftedCards : []),
+      campaign ? campaign.forged : {},
+    ),
     discard: [], hand: [], played: [],
     energy: 3, maxEnergy: 3, intent: null, surgeBonus: 0, weakened: 0,
     statuses: emptyStatusState(),
-    bonusEnergyNext: 0, harmonyEnergyGranted: 0, momentum: carry.momentum || 0, gambitActive: false, gambitDebt: 0, elementUse: { ember: 0, grove: 0, storm: 0, tide: 0 }, wardedElement: null, gambits: carry.gambits || 0,
+    bonusEnergyNext: 0, harmonyEnergyGranted: 0,
+    momentum: carry.momentum || 0, gambitActive: false, gambitDebt: 0,
+    elementUse: { ember: 0, grove: 0, storm: 0, tide: 0 }, wardedElement: null,
+    gambits: carry.gambits || 0,
     bannerText: keeper ? `“${keeper.intro}”` : "",
     draftChoices: [],
     lastStrike: 0,
@@ -191,7 +204,7 @@ function strikePreview() {
       counteringStrikes += 1;
       power += relicCounterBonus(owned);
     }
-    if (state.wardedElement === card.element) power -= 2;
+    if (state.wardedElement === card.element) power -= 2; // Adaptive Ward
     total += Math.max(0, power);
     if (card.effect === "pierce" && state.intent.kind === "guard") total += 3;
   }
@@ -199,7 +212,7 @@ function strikePreview() {
   for (const element of ELEMENT_ORDER) {
     harmonyPairs += Math.floor(strikes.filter((c) => c.element === element).length / 2);
   }
-  const comboScale = state.gambitActive ? 2 : 1;
+  const comboScale = state.gambitActive ? 2 : 1; // Current Gambit doubles combos
   total += harmonyPairs * 2 * comboScale;
   const currentsPlayed = new Set(strikes.map((c) => c.element)).size;
   const fullCurrent = currentsPlayed >= 3;
@@ -315,6 +328,7 @@ function applyEffect(card) {
     case "mend2": mendPlayer(2 + mendBonus); break;
     case "mend3": mendPlayer(3 + mendBonus); break;
     case "mend4": mendPlayer(4 + mendBonus); break;
+    case "mend6": mendPlayer(6 + mendBonus); break;
     case "surge": state.energy += 1; floater(ui.floaters, "◆ +1 energy", "info", 84, 66); break;
     case "weaken":
       state.weakened += 3;
@@ -405,7 +419,7 @@ function resolveTurn() {
       mendPlayer(roundWinMend);
       floater(ui.floaters, "● Tidepool mend", "heal", 30, 66);
     }
-    // Second Wind Banner: once per campaign, death is refused.
+    // Second Wind Banner: once per run, death is refused.
     if (state.playerLife <= 0 && state.campaign
       && hasRelic(owned, "second-wind-banner") && !state.campaign.secondWindUsed) {
       state.campaign.secondWindUsed = true;
@@ -414,14 +428,16 @@ function resolveTurn() {
       announce("The Second Wind Banner flares — you survive at 1 life!");
       sfx.win();
     }
+    // Momentum: clean hits build it, taking damage shakes it loose.
     if (keeperDamage > 0 && playerDamage === 0) {
       state.momentum = Math.min(5, state.momentum + 1);
       floater(ui.floaters, `Momentum ${state.momentum}/5`, "info", 70, 52);
     } else if (playerDamage > 0) {
       state.momentum = Math.max(0, state.momentum - 2);
     }
+    // Adaptive Ward: the Keeper learns your favourite striking element.
     for (const card of state.played) if (card.kind === "strike") state.elementUse[card.element] += 1;
-    const favourite = ELEMENT_ORDER.reduce((a, b) => state.elementUse[b] > state.elementUse[a] ? b : a);
+    const favourite = ELEMENT_ORDER.reduce((a, b) => (state.elementUse[b] > state.elementUse[a] ? b : a));
     state.wardedElement = state.elementUse[favourite] >= 3 ? favourite : null;
     decayStatusesAfterRound(state.statuses);
     state.discard.push(...state.played);
@@ -437,9 +453,15 @@ function resolveTurn() {
   }, 480);
 }
 
+// Current Gambit: spend 3 Momentum to double combo power this round,
+// at the price of +3 power on the Keeper's next intent.
 function activateGambit() {
   if (state.phase !== "play" || state.gambitActive) return;
-  if (state.momentum < 3) { sfx.denied(); announce(`Current Gambit needs 3 Momentum; you have ${state.momentum}. Land clean hits to build it.`); return; }
+  if (state.momentum < 3) {
+    sfx.denied();
+    announce(`Current Gambit needs 3 Momentum; you have ${state.momentum}. Land clean hits to build it.`);
+    return;
+  }
   state.momentum -= 3;
   state.gambitActive = true;
   state.gambitDebt = 3;
@@ -456,8 +478,8 @@ function shake() {
   ui.battlefield.classList.add("shake");
 }
 
-// A duel ends one of three ways: draft (campaign, Keepers remain),
-// campaign victory, or defeat with the progress you reached.
+// A duel ends one of three ways: draft (campaign Keepers remain, or the
+// next Endless wave), campaign victory, or defeat with your progress.
 function endDuel(won) {
   state.phase = "over";
   ui.endTurn.disabled = false;
@@ -466,15 +488,20 @@ function endDuel(won) {
     sfx.win();
   } else sfx.lose();
 
-  if (won && state.mode === "campaign" && state.campaign.stage < KEEPERS.length - 1) {
+  const draftNext = won && state.campaign
+    && (state.mode === "endless"
+      || (state.mode === "campaign" && state.campaign.stage < KEEPERS.length - 1));
+  if (draftNext) {
     state.campaign.wins += 1;
-    const healed = Math.min(CAMPAIGN_HEAL, state.playerMaxLife - state.playerLife);
+    if (state.mode === "endless") state.score += endlessWaveBonus(state.campaign.wave);
+    const healCap = state.mode === "endless" ? ENDLESS_HEAL : CAMPAIGN_HEAL;
+    const healed = Math.min(healCap, state.playerMaxLife - state.playerLife);
     state.playerLife += healed;
     showDraft(healed);
     renderAll();
     return;
   }
-  if (state.mode === "campaign") {
+  if (state.campaign) {
     state.campaign.wins += won ? 1 : 0;
     state.campaign.finished = won;
     state.campaign.score = state.score;
@@ -485,15 +512,22 @@ function endDuel(won) {
 
 function showDraft(healed) {
   const campaign = state.campaign;
-  const defeated = keeperForStage(campaign.stage);
-  const next = keeperForStage(campaign.stage + 1);
-  state.draftChoices = rollDraftChoices(state.rng, campaign.relics, campaign.draftedCards);
-  ui.draftKicker.textContent = `Victory — Keeper ${campaign.stage + 1} of 4 defeated`;
+  const endless = state.mode === "endless";
+  const defeated = state.keeper;
+  const next = endless
+    ? endlessKeeperForWave(campaign.wave + 1)
+    : keeperForStage(campaign.stage + 1);
+  state.draftChoices = rollDraftChoices(
+    state.rng, campaign.relics, campaign.draftedCards, campaign.forged,
+  );
+  ui.draftKicker.textContent = endless
+    ? `Victory — Wave ${campaign.wave} cleared`
+    : `Victory — Keeper ${campaign.stage + 1} of 4 defeated`;
   ui.draftTitle.textContent = "Choose your reward";
   ui.draftText.innerHTML = `<strong>${defeated.name}</strong> bows to the currents. `
     + `You mend ${healed} life (${state.playerLife}/${state.playerMaxLife}). `
     + `Next: <strong>${next.name}, ${next.title}</strong> — “${next.intro}” `
-    + `Draft 1 of 3: a rare/epic card joins your deck, or take a relic for the rest of the campaign.`;
+    + `Draft 1 of 4: a rare/epic card for your deck, a relic, or a Forge upgrade (+2 power, permanent).`;
   ui.draftChoices.innerHTML = "";
   state.draftChoices.forEach((choice, index) => {
     const tile = el("div", `draft-choice draft-${choice.type}`);
@@ -503,6 +537,10 @@ function showDraft(healed) {
     if (choice.type === "card") {
       tile.append(cardFace({ ...choice.card, uid: `draft-${choice.card.id}` }));
       tile.append(el("p", "draft-note", `◆ ${describeDraftChoice(choice)}`));
+    } else if (choice.type === "forge") {
+      tile.append(cardFace(forgedPreviewCard(choice, campaign.forged)));
+      tile.append(el("p", "draft-note forge-note",
+        `⚒ FORGE — ${choice.card.name} +${choice.level * 2} power, permanent`));
     } else {
       const relic = choice.relic;
       const tileInner = el("div", `relic-tile element-${relic.element}`,
@@ -513,14 +551,14 @@ function showDraft(healed) {
       tileInner.style.setProperty("--element", ELEMENTS[relic.element].color);
       tileInner.style.setProperty("--element-deep", ELEMENTS[relic.element].deep);
       tile.append(tileInner);
-      tile.append(el("p", "draft-note", "✦ Relic — yours for the campaign"));
+      tile.append(el("p", "draft-note", "✦ Relic — yours for the run"));
     }
     tile.append(el("span", "draft-key", String(index + 1)));
     tile.addEventListener("click", () => chooseDraft(index));
     ui.draftChoices.append(tile);
   });
   ui.draft.classList.remove("hidden");
-  announce(`Victory over ${defeated.name}. Choose one of three rewards.`);
+  announce(`Victory over ${defeated.name}. Choose one of four rewards.`);
 }
 
 function chooseDraft(index) {
@@ -531,17 +569,21 @@ function chooseDraft(index) {
   if (choice.type === "card") {
     campaign.draftedCards.push(choice.card.id);
     announce(`${choice.card.name} joins your deck.`);
+  } else if (choice.type === "forge") {
+    campaign.forged[choice.card.id] = choice.level;
+    announce(`The Forge reforges ${choice.card.name}: +${choice.level * 2} power, permanently.`);
   } else {
     campaign.relics.push(choice.relic.id);
     announce(`${choice.relic.name} is yours: ${choice.relic.text}`);
   }
   sfx.select();
   ui.draft.classList.add("hidden");
-  campaign.stage += 1;
+  if (state.mode === "endless") campaign.wave += 1;
+  else campaign.stage += 1;
   const carry = carryFromState();
   const playerLife = state.playerLife;
   state = makeDuelState({
-    mode: "campaign", difficulty: state.difficulty, seed: state.seed,
+    mode: state.mode, difficulty: state.difficulty, seed: state.seed,
     campaign, playerLife, carry,
   });
   startRound();
@@ -558,6 +600,16 @@ function showEndScreen(won) {
     $("end-text").textContent = `Vesskar, Mother Bramble, Kaelith and the Drowned Queen all bow to you. `
       + `You finish at ${state.playerLife} life with ${campaign.relics.length} relic${campaign.relics.length === 1 ? "" : "s"} `
       + `and ${campaign.draftedCards.length} drafted card${campaign.draftedCards.length === 1 ? "" : "s"} in your deck. The four currents are yours, duellist.`;
+  } else if (state.mode === "endless") {
+    const keeper = state.keeper;
+    ui.end.querySelector("#end-kicker").textContent = endlessProgressLabel(campaign.wave);
+    $("end-title").textContent = "The Tide Claims You";
+    $("end-text").textContent = `You cleared ${campaign.wins} wave${campaign.wins === 1 ? "" : "s"} of Endless Tides `
+      + `and fell on wave ${campaign.wave} to ${keeper.name}, ${keeper.title}, `
+      + `with ${campaign.relics.length} relic${campaign.relics.length === 1 ? "" : "s"}, `
+      + `${campaign.draftedCards.length} drafted card${campaign.draftedCards.length === 1 ? "" : "s"} `
+      + `and ${forgedCardCount(campaign.forged)} forged card${forgedCardCount(campaign.forged) === 1 ? "" : "s"}. `
+      + `The Keepers return stronger every wave — forge early, draft for the next current.`;
   } else if (state.mode === "campaign") {
     const keeper = state.keeper;
     ui.end.querySelector("#end-kicker").textContent = campaignProgressLabel(campaign.stage);
@@ -574,7 +626,8 @@ function showEndScreen(won) {
   }
   $("end-stars").textContent = stars;
   ui.endRelics.innerHTML = "";
-  if (campaign && (campaign.relics.length || campaign.draftedCards.length)) {
+  if (campaign && (campaign.relics.length || campaign.draftedCards.length
+    || forgedCardCount(campaign.forged))) {
     const row = el("div", "end-relic-row");
     for (const relic of ownedRelics()) {
       const chip = el("span", "relic-chip", `<span class="relic-icon">${relic.icon}</span> ${relic.name}`);
@@ -586,16 +639,27 @@ function showEndScreen(won) {
       const drafted = state.deck.concat(state.discard, state.hand).find((c) => c.id === id);
       row.append(el("span", "relic-chip drafted-chip", `◆ ${drafted ? drafted.name : id}`));
     }
+    for (const [id, level] of Object.entries(campaign.forged)) {
+      if (!level) continue;
+      const forgedCard = state.deck.concat(state.discard, state.hand).find((c) => c.id === id);
+      row.append(el("span", "relic-chip forged-chip",
+        `⚒ ${forgedCard ? forgedCard.name : id} +${level * 2}`));
+    }
     ui.endRelics.append(row);
   }
   $("end-stats").innerHTML = [
     ["Score", state.score],
-    [state.mode === "campaign" ? "Keepers beaten" : "Rounds",
-      state.mode === "campaign" ? `${campaign.wins} / 4` : state.round],
+    [state.mode === "campaign" ? "Keepers beaten"
+      : state.mode === "endless" ? "Waves cleared" : "Rounds",
+      state.mode === "campaign" ? `${campaign.wins} / 4`
+        : state.mode === "endless" ? `${campaign.wins} (fell on ${campaign.wave})`
+        : state.round],
     ["Damage dealt", state.damageDealt], ["Best strike", state.bestStrike],
-    ["Harmonies", state.harmonies], ["Full Currents", state.fullCurrents], ["Current Gambits", state.gambits],
+    ["Harmonies", state.harmonies], ["Full Currents", state.fullCurrents],
+    ["Current Gambits", state.gambits],
   ].map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join("");
-  $("again-button").textContent = state.mode === "campaign" ? "New campaign ↺" : "Duel again ↺";
+  $("again-button").textContent = state.mode === "campaign" ? "New campaign ↺"
+    : state.mode === "endless" ? "Ride the tide again ↺" : "Duel again ↺";
   ui.end.classList.remove("hidden");
   announce(won ? "Victory!" : "Defeat.");
 }
@@ -611,9 +675,9 @@ function advantageBadgeValue(card) {
 function renderComboBanner() {
   const preview = strikePreview();
   const chips = [];
-  if (preview.harmonyPairs) chips.push(`<span class="combo-chip harmony-chip">✦ HARMONY ×${preview.harmonyPairs} · +${preview.harmonyPairs * 2} strike · +${preview.harmonyPairs * 2} shield</span>`);
-  if (preview.fullCurrent) chips.push(`<span class="combo-chip full-chip">≋ FULL CURRENT · +${preview.fullCurrentValue} strike · +2 shield</span>`);
-  if (preview.staticBonus) chips.push(`<span class="combo-chip static-chip">⚡ STATIC +${preview.staticBonus}</span>`);
+  if (preview.harmonyPairs) chips.push(`<span class="combo-chip harmony-chip">✦ HARMONY ×${preview.harmonyPairs} · +${preview.harmonyPairs * 2 * preview.comboScale} strike · +${preview.harmonyPairs * 2} shield</span>`);
+  if (preview.fullCurrent) chips.push(`<span class="combo-chip full-chip">≋ FULL CURRENT · +${preview.fullCurrentValue * preview.comboScale} strike · +2 shield</span>`);
+  if (preview.staticBonus) chips.push(`<span class="combo-chip static-chip">⚡ STATIC +${preview.staticBonus * preview.comboScale}</span>`);
   if (state.gambitActive) chips.push('<span class="combo-chip gambit-chip">≋ CURRENT GAMBIT · combo power ×2 · next intent +3</span>');
   if (state.wardedElement) chips.push(`<span class="combo-chip ward-chip">⛨ ADAPTIVE WARD · ${ELEMENTS[state.wardedElement].name} strikes −2</span>`);
   if (preview.counteringStrikes) chips.push(`<span class="combo-chip counter-chip">▲ COUNTER ×${preview.counteringStrikes}</span>`);
@@ -659,9 +723,11 @@ function renderAll() {
   ui.roundCount.textContent = state.round;
   ui.shield.textContent = state.shield;
   ui.score.textContent = state.score;
-  ui.momentum.textContent = "◆".repeat(state.momentum) + "◇".repeat(Math.max(0, 3 - state.momentum)) + (state.momentum > 3 ? "" : "");
+  ui.momentum.textContent = "◆".repeat(state.momentum) + "◇".repeat(Math.max(0, 3 - state.momentum));
   ui.gambit.disabled = state.phase !== "play" || state.momentum < 3 || state.gambitActive;
-  ui.gambit.innerHTML = state.gambitActive ? "≋ Gambit active — combos doubled" : `≋ Current Gambit <small>G · ${state.momentum}/3 Momentum</small>`;
+  ui.gambit.innerHTML = state.gambitActive
+    ? "≋ Gambit active — combos doubled"
+    : `≋ Current Gambit <small>G · ${state.momentum}/3 Momentum</small>`;
   renderEnergy(ui.energy, state.energy, Math.max(state.maxEnergy, state.energy));
   ui.versus.innerHTML = previewText();
   renderComboBanner();
@@ -684,7 +750,7 @@ function renderAll() {
 }
 
 function startGame(mode, difficulty, seed) {
-  const campaign = mode === "campaign" ? newCampaignState(seed) : null;
+  const campaign = mode === "duel" ? null : newCampaignState(seed);
   state = makeDuelState({
     mode, difficulty, seed, campaign,
     playerLife: PLAYER_LIFE, carry: freshCarry(),
@@ -712,7 +778,8 @@ function bindControls() {
     button.addEventListener("click", () => {
       selectedMode = button.dataset.mode;
       document.querySelectorAll(".mode").forEach((b) => b.classList.toggle("selected", b === button));
-      $("start-button").textContent = selectedMode === "campaign" ? "Begin the campaign ⚔" : "Begin the duel ⚔";
+      $("start-button").textContent = selectedMode === "campaign" ? "Begin the campaign ⚔"
+        : selectedMode === "endless" ? "Enter Endless Tides ∞" : "Begin the duel ⚔";
       sfx.select();
     });
   }
@@ -729,7 +796,7 @@ function bindControls() {
   });
   document.addEventListener("keydown", (event) => {
     const draftOpen = !ui.draft.classList.contains("hidden");
-    if (draftOpen && event.key >= "1" && event.key <= "3") {
+    if (draftOpen && event.key >= "1" && event.key <= "4") {
       chooseDraft(Number(event.key) - 1);
     } else if (event.key >= "1" && event.key <= "7") {
       const card = state.hand[Number(event.key) - 1];

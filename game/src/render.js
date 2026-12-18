@@ -99,6 +99,9 @@ export function cardFace(card, options = {}) {
   const statusChip = statusDef
     ? `<span class="card-status status-${statusDef.id}" title="${statusDef.blurb}">${statusDef.icon} ${statusDef.name.toUpperCase()} ${card.status.stacks}</span>`
     : "";
+  const forgeBadge = card.forged
+    ? `<span class="forge-badge" title="Forged upgrade: +${card.forged * 2} power">⚒ FORGED +${card.forged * 2}</span>`
+    : "";
   node.innerHTML = `
     <span class="card-cost" title="Energy cost ${card.cost}">${pips}<small>${card.cost}</small></span>
     <span class="rarity-gem" title="${rarity.name}">${rarity.gem}</span>
@@ -107,10 +110,11 @@ export function cardFace(card, options = {}) {
     <span class="card-element">${element.name} · ${rarity.name}</span>
     <span class="card-power"><strong>${card.kind === "trick" ? "✦" : card.power}</strong><small>${powerLabel}</small></span>
     ${statusChip}
+    ${forgeBadge}
     <span class="card-text">${card.text}</span>
     ${advBadge}`;
   node.setAttribute("aria-label",
-    `${card.name}, ${rarity.name} ${element.name} ${card.kind}, cost ${card.cost}, power ${card.power}. ${card.text}`);
+    `${card.name}${card.forged ? `, forged +${card.forged * 2}` : ""}, ${rarity.name} ${element.name} ${card.kind}, cost ${card.cost}, power ${card.power}. ${card.text}`);
   return node;
 }
 
@@ -141,17 +145,21 @@ export function intentFace(intent) {
 // current one pulsing, the rest dimmed — progress readable at a glance.
 export function renderCampaignStrip(node, campaign, mode) {
   node.innerHTML = "";
-  if (mode !== "campaign" || !campaign) {
+  if (mode === "duel" || !campaign) {
     node.append(el("span", "strip-label", "⚔ Single duel"));
-    node.append(el("span", "strip-note", "40-card pool · Burn / Root / Static / Soak"));
+    node.append(el("span", "strip-note", "44-card pool · Burn / Root / Static / Soak"));
     return;
   }
-  node.append(el("span", "strip-label", `Campaign · Keeper ${Math.min(campaign.stage + 1, 4)}/4`));
+  const endless = mode === "endless";
+  const currentStage = endless ? (campaign.wave - 1) % KEEPERS.length : campaign.stage;
+  node.append(el("span", "strip-label", endless
+    ? `∞ Endless Tides · Wave ${campaign.wave}`
+    : `Campaign · Keeper ${Math.min(campaign.stage + 1, 4)}/4`));
   const sigils = el("span", "campaign-sigils");
   KEEPERS.forEach((keeper, index) => {
-    const stateClass = campaign.finished || index < campaign.stage
+    const stateClass = campaign.finished || (!endless && index < campaign.stage)
       ? "defeated"
-      : index === campaign.stage ? "current" : "waiting";
+      : index === currentStage ? "current" : "waiting";
     const chip = el("span", `keeper-sigil element-${keeper.element} ${stateClass}`,
       `<span class="keeper-sigil-icon">${SIGILS[keeper.element]}</span><span class="keeper-sigil-name">${keeper.shortName || keeper.name}</span>${stateClass === "defeated" ? '<span class="keeper-sigil-check">✓</span>' : ""}`);
     chip.title = `${keeper.name}, ${keeper.title}${stateClass === "defeated" ? " — defeated" : stateClass === "current" ? " — current duel" : ""}`;
@@ -165,7 +173,7 @@ export function renderCampaignStrip(node, campaign, mode) {
 export function renderRelicStrip(node, ownedRelics) {
   node.innerHTML = "";
   if (!ownedRelics.length) {
-    node.append(el("span", "relic-empty", "Relics: none yet — win a duel, draft one"));
+    node.append(el("span", "relic-empty", "Relics: none yet — win, then draft 1 of 4"));
     return;
   }
   node.append(el("span", "relic-label", "Relics"));

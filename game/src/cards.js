@@ -1,5 +1,5 @@
-// Card library for Ember & Tide: the four currents, the full 40-card pool
-// (26 starter cards plus 14 rare/epic draft cards), rarity and status
+// Card library for Ember & Tide: the four currents, the full 44-card pool
+// (26 starter cards plus 18 rare/epic draft cards), rarity and status
 // keywords on every card, and the helpers that build and shuffle a deck.
 
 export const ELEMENTS = {
@@ -41,6 +41,7 @@ export const CARD_LIBRARY = [
   { id: "emberlynx", name: "Emberlynx", element: "ember", cost: 2, power: 4, kind: "strike", rarity: "rare", pool: "draft", status: { type: "burn", stacks: 2 }, text: "Burn 2. It hunts by the smell of smoke." },
   { id: "flame-aegis", name: "Flame Aegis", element: "ember", cost: 2, power: 5, kind: "guard", rarity: "rare", pool: "draft", status: { type: "burn", stacks: 1 }, text: "Shield 5 and Burn 1." },
   { id: "ignition-rite", name: "Ignition Rite", element: "ember", cost: 1, power: 0, kind: "trick", rarity: "rare", pool: "draft", effect: "draw1", status: { type: "burn", stacks: 2 }, text: "Burn 2. Draw a card." },
+  { id: "solar-flare", name: "Solar Flare", element: "ember", cost: 3, power: 9, kind: "strike", rarity: "epic", pool: "draft", status: { type: "burn", stacks: 2 }, text: "Burn 2. Noon, weaponised." },
   { id: "pyre-matriarch", name: "Pyre Matriarch", element: "ember", cost: 3, power: 7, kind: "strike", rarity: "epic", pool: "draft", status: { type: "burn", stacks: 3 }, text: "Burn 3. The whole grove holds its breath." },
 
   // ---- Grove: root the intent until it withers ----
@@ -53,6 +54,7 @@ export const CARD_LIBRARY = [
   { id: "seed-drift", name: "Seed Drift", element: "grove", cost: 1, power: 0, kind: "trick", rarity: "common", pool: "starter", effect: "draw2", text: "Draw 2 cards." },
   { id: "briar-matron", name: "Briar Matron", element: "grove", cost: 2, power: 4, kind: "strike", rarity: "rare", pool: "draft", status: { type: "root", stacks: 2 }, text: "Root 2. She decides who may move." },
   { id: "entangling-vines", name: "Entangling Vines", element: "grove", cost: 1, power: 0, kind: "trick", rarity: "rare", pool: "draft", effect: "weaken", status: { type: "root", stacks: 1 }, text: "Weaken intent by 3 and Root 1." },
+  { id: "ancient-canopy", name: "Ancient Canopy", element: "grove", cost: 2, power: 7, kind: "guard", rarity: "epic", pool: "draft", status: { type: "root", stacks: 2 }, text: "Shield 7 and Root 2. Older than the duel." },
   { id: "worldroot-avatar", name: "Worldroot Avatar", element: "grove", cost: 3, power: 7, kind: "strike", rarity: "epic", pool: "draft", effect: "mend3", status: { type: "root", stacks: 2 }, text: "Root 2. Mend 3 when played." },
 
   // ---- Storm: charge static, then counter for a burst ----
@@ -65,6 +67,7 @@ export const CARD_LIBRARY = [
   { id: "headwind", name: "Headwind", element: "storm", cost: 1, power: 0, kind: "trick", rarity: "common", pool: "starter", effect: "weaken", text: "Weaken the Keeper's intent by 3." },
   { id: "arc-dancer", name: "Arc Dancer", element: "storm", cost: 2, power: 5, kind: "strike", rarity: "rare", pool: "draft", status: { type: "static", stacks: 2 }, text: "Static 2. Every step lands twice." },
   { id: "overcharge", name: "Overcharge", element: "storm", cost: 0, power: 0, kind: "trick", rarity: "rare", pool: "draft", effect: "surge", status: { type: "static", stacks: 1 }, text: "Gain 1 energy and Static 1." },
+  { id: "chain-lightning", name: "Chain Lightning", element: "storm", cost: 2, power: 6, kind: "strike", rarity: "epic", pool: "draft", status: { type: "static", stacks: 3 }, text: "Static 3. It visits everyone." },
   { id: "storm-herald", name: "Storm Herald", element: "storm", cost: 3, power: 8, kind: "strike", rarity: "epic", pool: "draft", effect: "draw1", status: { type: "static", stacks: 2 }, text: "Static 2. Draw a card when played." },
 
   // ---- Tide: soak up shield and mending between rounds ----
@@ -77,6 +80,7 @@ export const CARD_LIBRARY = [
   { id: "pearl-duelist", name: "Pearl Duelist", element: "tide", cost: 2, power: 4, kind: "strike", rarity: "rare", pool: "draft", status: { type: "soak", stacks: 2 }, text: "Soak 2. Polite, then the wave arrives." },
   { id: "coral-bastion", name: "Coral Bastion", element: "tide", cost: 2, power: 6, kind: "guard", rarity: "rare", pool: "draft", status: { type: "soak", stacks: 1 }, text: "Shield 6 and Soak 1." },
   { id: "healing-rain", name: "Healing Rain", element: "tide", cost: 1, power: 0, kind: "trick", rarity: "rare", pool: "draft", effect: "mend4", status: { type: "soak", stacks: 1 }, text: "Mend 4 and Soak 1." },
+  { id: "moonwell", name: "Moonwell", element: "tide", cost: 1, power: 0, kind: "trick", rarity: "epic", pool: "draft", effect: "mend6", status: { type: "soak", stacks: 2 }, text: "Mend 6 and Soak 2. Drink deep." },
   { id: "abyssal-matriarch", name: "Abyssal Matriarch", element: "tide", cost: 3, power: 7, kind: "strike", rarity: "epic", pool: "draft", effect: "mend3", status: { type: "soak", stacks: 2 }, text: "Soak 2. Mend 3 when played." },
 ];
 
