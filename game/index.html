@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ember &amp; Tide — Duel of the Four Currents</title>
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<canvas id="backdrop" aria-hidden="true"></canvas>
+
+<main id="table" aria-label="Ember and Tide duelling table">
+  <!-- Keeper side -->
+  <section id="keeper-side">
+    <div class="fighter" id="keeper-fighter">
+      <div class="portrait keeper-portrait" aria-hidden="true">
+        <svg viewBox="0 0 120 120">
+          <path class="hood" d="M60 6c26 0 42 20 42 46 0 30-18 62-42 62S18 82 18 52C18 26 34 6 60 6z"/>
+          <ellipse class="face" cx="60" cy="56" rx="26" ry="30"/>
+          <circle class="eye" cx="49" cy="54" r="4"/><circle class="eye" cx="71" cy="54" r="4"/>
+          <path class="mouth" d="M50 74q10 6 20 0"/>
+          <path class="trim" d="M60 6c26 0 42 20 42 46l-8 0c0-22-14-38-34-38S26 30 26 52l-8 0c0-26 16-46 42-46z"/>
+        </svg>
+      </div>
+      <div class="fighter-info">
+        <h2>The Keeper <span class="fighter-sub">of the Four Currents</span></h2>
+        <div class="life-bar"><div id="keeper-life-fill" class="life-fill keeper"></div><span id="keeper-life-text" class="life-text">36 / 36</span></div>
+        <p id="keeper-taunt" class="taunt">Read the current, duellist — if you can.</p>
+      </div>
+      <div id="keeper-hand" class="keeper-hand" aria-label="The Keeper's hand"></div>
+    </div>
+
+    <div id="intent-zone">
+      <p class="zone-label">Keeper's intent — face up, always</p>
+      <div id="intent-slot"></div>
+      <p id="intent-blurb"></p>
+      <p id="cycle-line" aria-label="Element cycle"></p>
+    </div>
+
+    <div class="piles">
+      <div class="pile"><span id="deck-count">0</span><small>deck</small></div>
+      <div class="pile"><span id="discard-count">0</span><small>discard</small></div>
+      <div class="pile round-pile"><span id="round-count">1</span><small>round</small></div>
+    </div>
+  </section>
+
+  <!-- Battlefield -->
+  <section id="battlefield">
+    <div id="played-row" aria-label="Cards you have played this turn"></div>
+    <div id="versus" aria-live="polite">
+      <span id="versus-text">Choose cards, then strike.</span>
+    </div>
+  </section>
+
+  <!-- Player side -->
+  <section id="player-side">
+    <div class="fighter" id="player-fighter">
+      <div class="portrait player-portrait" aria-hidden="true">
+        <svg viewBox="0 0 120 120">
+          <circle class="hood" cx="60" cy="58" r="48"/>
+          <ellipse class="face" cx="60" cy="60" rx="27" ry="31"/>
+          <circle class="eye" cx="49" cy="58" r="4"/><circle class="eye" cx="71" cy="58" r="4"/>
+          <path class="mouth" d="M50 78q10-6 20 0"/>
+          <path class="trim" d="M22 40q38-30 76 0l-6 8q-32-24-64 0z"/>
+        </svg>
+      </div>
+      <div class="fighter-info">
+        <h2>You <span class="fighter-sub">the duellist</span></h2>
+        <div class="life-bar"><div id="player-life-fill" class="life-fill player"></div><span id="player-life-text" class="life-text">32 / 32</span></div>
+        <p class="shield-line">Shield <strong id="player-shield">0</strong> · Score <strong id="score">0</strong></p>
+      </div>
+    </div>
+
+    <div id="hand-zone">
+      <div id="hand" aria-label="Your hand. Click a card or press its number key."></div>
+      <p id="hand-hint">Click cards (or keys 1–7) to play them. Same-element pairs grant Harmony.</p>
+    </div>
+
+    <div id="controls">
+      <div id="energy" aria-label="Energy"></div>
+      <button id="end-turn" type="button">⚔ Strike! <small>Enter</small></button>
+      <div class="control-row">
+        <button id="help-button" type="button">? How to play</button>
+        <button id="mute-button" type="button">♪ Sound on</button>
+        <button id="restart-button" type="button">↺ Restart</button>
+      </div>
+    </div>
+  </section>
+
+  <div id="floaters" aria-hidden="true"></div>
+  <p id="status" role="status" aria-live="polite"></p>
+</main>
+
+<!-- Title screen -->
+<section id="title-screen" class="overlay">
+  <div class="title-card">
+    <p class="title-kicker">A duelling card game</p>
+    <h1>Ember <span class="amp">&amp;</span> Tide</h1>
+    <p class="title-sub">Duel of the Four Currents</p>
+    <div class="title-currents" aria-hidden="true">
+      <span class="current-chip ember">▲ Ember burns Grove</span>
+      <span class="current-chip grove">❦ Grove roots Storm</span>
+      <span class="current-chip storm">⚡ Storm strikes Tide</span>
+      <span class="current-chip tide">● Tide douses Ember</span>
+    </div>
+    <p class="title-how">The Keeper's intent is always face up. Read it, counter its
+      element for +2 power, pair matching elements for Harmony, and strike harder
+      than it strikes you. First to empty the other's life wins the duel.</p>
+    <div class="difficulty-row" role="group" aria-label="Difficulty">
+      <button type="button" class="difficulty" data-difficulty="calm">Calm<small>Keeper 30 life</small></button>
+      <button type="button" class="difficulty selected" data-difficulty="standard">Standard<small>Keeper 36 life</small></button>
+      <button type="button" class="difficulty" data-difficulty="tempest">Tempest<small>Keeper 44 life</small></button>
+    </div>
+    <button id="start-button" type="button">Begin the duel ⚔</button>
+    <p class="title-keys">Mouse or keys 1–7 to play cards · Enter to strike · H for help · M to mute</p>
+  </div>
+</section>
+
+<!-- Help -->
+<section id="help-screen" class="overlay hidden">
+  <div class="title-card help-card">
+    <h2>How to play</h2>
+    <ul>
+      <li><strong>Read the intent.</strong> The Keeper shows its next move face up: attack, guard, mend or surge. Its element cycles Ember → Grove → Storm → Tide.</li>
+      <li><strong>Counter the element.</strong> A strike whose element beats the intent's gains +2 power; one the intent beats loses 1.</li>
+      <li><strong>Spend energy.</strong> You gain energy each round (3, growing to 6). Cards cost 0–3. Unspent cards stay in hand; you draw back up to five.</li>
+      <li><strong>Harmony.</strong> Every pair of played strike cards sharing an element adds +2 strike and +2 shield.</li>
+      <li><strong>Resolve.</strong> Against an attack, the higher strike wounds the loser by the difference. Against a guard, strike past its shield. Tricks (draw, mend, weaken, surge) act at once.</li>
+      <li><strong>Win</strong> by emptying the Keeper's life before it empties yours.</li>
+    </ul>
+    <button id="help-close" type="button">Back to the duel</button>
+  </div>
+</section>
+
+<!-- End screen -->
+<section id="end-screen" class="overlay hidden">
+  <div class="title-card end-card">
+    <p id="end-kicker" class="title-kicker">The duel is decided</p>
+    <h1 id="end-title">Victory</h1>
+    <p id="end-stars" aria-hidden="true">★★★</p>
+    <p id="end-text"></p>
+    <dl id="end-stats"></dl>
+    <button id="again-button" type="button">Duel again ↺</button>
+    <p class="title-keys">Press R to duel again</p>
+  </div>
+</section>
+
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
