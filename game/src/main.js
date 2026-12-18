@@ -611,6 +611,7 @@ function renderAll() {
   ui.keeperFighter.classList.toggle("enraged", enraged);
   ui.keeperFighter.style.setProperty("--keeper-color",
     keeper ? ELEMENTS[keeper.element].color : "#c9a24d");
+  ui.keeperFighter.className = `fighter keeper-element-${keeper ? keeper.element : "ember"}${enraged ? " enraged" : ""}`;
   renderLifeBar(ui.keeperLifeFill, ui.keeperLifeText, state.keeperLife, state.keeperMaxLife);
   renderLifeBar(ui.playerLifeFill, ui.playerLifeText, state.playerLife, state.playerMaxLife);
   renderStatusChips(ui.keeperStatus, statusChipsFor(state.statuses, "keeper"));

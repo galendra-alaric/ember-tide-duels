@@ -28,6 +28,10 @@ Keeper. Fall, and the campaign ends where you fell.
 - Four readable Keepers with signature habits (attack, guard, surge, mend),
   taunts, an enrage phase, and rising life/power; a classic single-duel
   mode and three difficulties are on the title screen
+- Every card carries its own procedurally painted art scene (element
+  terrain plus a horned, winged, finned or antlered creature; shields for
+  guards, portals for tricks), and each Keeper wears a distinct crown —
+  ember horns, grove antlers, a storm crest, a tide diadem
 - Live strike preview with combo banner, keyboard (1–7, Enter, H, M, R)
   and mouse play, generated WebAudio sound, no network requests
 

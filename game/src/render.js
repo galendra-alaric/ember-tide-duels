@@ -13,6 +13,70 @@ export function el(tag, className, html) {
   return node;
 }
 
+// Procedural card art: every card gets its own little painted scene — a
+// gradient sky in its current's colours, element terrain (flames, canopy,
+// storm peaks, waves) and a creature silhouette whose horns, wings or fins
+// vary by card, so the 40-card pool reads as illustrated at thumbnail size.
+function hashCode(text) {
+  let hash = 0;
+  for (let i = 0; i < text.length; i++) hash = (hash * 31 + text.charCodeAt(i)) >>> 0;
+  return hash;
+}
+
+const TERRAIN = {
+  ember: '<path d="M0 64 L14 40 L24 56 L38 34 L50 54 L64 38 L78 56 L92 36 L104 54 L120 42 L120 64 Z" fill="rgba(60,14,4,.55)"/><path d="M8 64 L26 46 L40 60 L58 44 L74 60 L92 46 L108 60 L120 50 L120 64 Z" fill="rgba(30,6,2,.65)"/>',
+  grove: '<circle cx="16" cy="52" r="16" fill="rgba(10,50,20,.55)"/><circle cx="46" cy="58" r="20" fill="rgba(8,42,16,.6)"/><circle cx="82" cy="54" r="17" fill="rgba(10,50,20,.55)"/><circle cx="112" cy="60" r="15" fill="rgba(8,42,16,.65)"/><path d="M0 64 L120 64 L120 58 Q60 48 0 58 Z" fill="rgba(6,34,12,.7)"/>',
+  storm: '<path d="M0 64 L30 30 L48 52 L72 24 L94 50 L120 34 L120 64 Z" fill="rgba(70,48,4,.5)"/><path d="M0 64 L24 44 L52 60 L84 40 L120 56 L120 64 Z" fill="rgba(40,26,2,.65)"/>',
+  tide: '<path d="M0 48 Q15 40 30 48 T60 48 T90 48 T120 48 L120 64 L0 64 Z" fill="rgba(8,44,80,.55)"/><path d="M0 56 Q15 49 30 56 T60 56 T90 56 T120 56 L120 64 L0 64 Z" fill="rgba(4,28,54,.7)"/>',
+};
+
+function creatureArt(card, element) {
+  const variant = hashCode(card.id) % 4;
+  const ink = "rgba(12,16,26,.88)";
+  const glow = element.color;
+  if (card.kind === "guard") {
+    return `<path d="M60 10 L84 18 L84 36 Q84 54 60 62 Q36 54 36 36 L36 18 Z" fill="${ink}" stroke="${glow}" stroke-width="2.5"/>`
+      + `<path d="M60 18 L76 23 L76 36 Q76 48 60 54 Q44 48 44 36 L44 23 Z" fill="none" stroke="${glow}" stroke-width="1.6" opacity=".8"/>`
+      + `<circle cx="60" cy="34" r="5" fill="${glow}"/>`;
+  }
+  if (card.kind === "trick") {
+    return `<circle cx="60" cy="34" r="17" fill="none" stroke="${glow}" stroke-width="2.5"/>`
+      + `<circle cx="60" cy="34" r="10" fill="${ink}" stroke="${glow}" stroke-width="1.6"/>`
+      + `<circle cx="60" cy="34" r="4" fill="${glow}"/>`
+      + `<path d="M30 20 l2.5 6 6 2.5 -6 2.5 -2.5 6 -2.5 -6 -6 -2.5 6 -2.5 Z" fill="${glow}"/>`
+      + `<path d="M92 40 l2 5 5 2 -5 2 -2 5 -2 -5 -5 -2 5 -2 Z" fill="${glow}" opacity=".85"/>`;
+  }
+  const extras = [
+    // horned beast
+    `<path d="M48 22 Q40 8 30 8 Q40 16 42 26 Z" fill="${ink}"/><path d="M72 22 Q80 8 90 8 Q80 16 78 26 Z" fill="${ink}"/>`,
+    // winged
+    `<path d="M44 34 Q20 18 8 26 Q24 30 26 42 Q36 38 44 42 Z" fill="${ink}"/><path d="M76 34 Q100 18 112 26 Q96 30 94 42 Q84 38 76 42 Z" fill="${ink}"/>`,
+    // finned / crested
+    `<path d="M60 8 L68 24 L52 24 Z" fill="${ink}"/><path d="M40 40 Q24 40 18 52 Q32 54 42 48 Z" fill="${ink}"/><path d="M80 40 Q96 40 102 52 Q88 54 78 48 Z" fill="${ink}"/>`,
+    // antlered
+    `<path d="M50 20 Q42 6 34 4 M46 12 L38 10 M72 20 Q80 6 88 4 M76 12 L84 10" stroke="${ink}" stroke-width="3.4" fill="none" stroke-linecap="round"/>`,
+  ][variant];
+  return extras
+    + `<ellipse cx="60" cy="46" rx="21" ry="15" fill="${ink}"/>`
+    + `<circle cx="60" cy="30" r="13" fill="${ink}"/>`
+    + `<circle cx="55" cy="29" r="2.4" fill="${glow}"/><circle cx="65" cy="29" r="2.4" fill="${glow}"/>`
+    + `<path d="M54 38 Q60 42 66 38" stroke="${glow}" stroke-width="1.8" fill="none" stroke-linecap="round"/>`;
+}
+
+export function cardArt(card) {
+  const element = ELEMENTS[card.element];
+  const gid = `art-${card.id}`;
+  return `<svg viewBox="0 0 120 64" preserveAspectRatio="xMidYMid slice" aria-hidden="true">`
+    + `<defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1">`
+    + `<stop offset="0" stop-color="${element.color}"/><stop offset="1" stop-color="${element.deep}"/>`
+    + `</linearGradient></defs>`
+    + `<rect width="120" height="64" fill="url(#${gid})"/>`
+    + `<circle cx="${18 + (hashCode(card.id) % 80)}" cy="14" r="7" fill="rgba(255,246,220,.85)"/>`
+    + TERRAIN[card.element]
+    + creatureArt(card, element)
+    + `</svg>`;
+}
+
 export function cardFace(card, options = {}) {
   const element = ELEMENTS[card.element];
   const rarity = RARITIES[card.rarity || "common"];
@@ -38,7 +102,7 @@ export function cardFace(card, options = {}) {
   node.innerHTML = `
     <span class="card-cost" title="Energy cost ${card.cost}">${pips}<small>${card.cost}</small></span>
     <span class="rarity-gem" title="${rarity.name}">${rarity.gem}</span>
-    <span class="card-sigil">${SIGILS[card.element]}</span>
+    <span class="card-art">${cardArt(card)}<span class="card-art-sigil">${SIGILS[card.element]}</span></span>
     <span class="card-name">${card.name}</span>
     <span class="card-element">${element.name} · ${rarity.name}</span>
     <span class="card-power"><strong>${card.kind === "trick" ? "✦" : card.power}</strong><small>${powerLabel}</small></span>
@@ -51,7 +115,8 @@ export function cardFace(card, options = {}) {
 }
 
 export function cardBack(label = "Keeper") {
-  const node = el("div", "card-back", `<span class="back-sigil">✦</span><small>${label}</small>`);
+  const node = el("div", "card-back", `<span class="back-sigil">✦</span>`);
+  node.title = `${label}'s hand`;
   return node;
 }
 
